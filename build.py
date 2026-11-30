@@ -163,19 +163,33 @@ footer {
 
 /* ---------- Previous / Next ---------- */
 .pager {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 520px;
   margin: 0 0 1.75rem;
+}
+.count {
+  grid-column: 1 / -1;  /* full width, so it sits centred on its own line */
+  order: -1;            /* above the buttons on small screens */
+}
+@media (min-width: 640px) {
+  .pager {
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    max-width: 640px;
+  }
+  .count {
+    grid-column: auto;
+    order: 0;           /* back between the buttons on larger screens */
+  }
 }
 .pg {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 150px;
-  max-width: 220px;
+  min-width: 0;
   padding: 0.7rem 1.2rem;
   color: var(--navy);
   font-weight: 700;
@@ -200,7 +214,6 @@ footer {
   box-shadow: 0 10px 20px rgba(29, 78, 216, 0.3);
   outline: none;
 }
-.count { font-weight: 600; color: var(--navy); }
 
 /* Tighter spacing on artwork pages */
 header.site.compact { padding-bottom: 2.25rem; }
