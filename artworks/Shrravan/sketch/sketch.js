@@ -6,6 +6,19 @@ let k = 1n;
 let n = 3n;
 let l = 3n;
 
+// The sketch is designed on an 800x800 logical canvas, then scaled to fit the window
+const W = 800;
+const H = 800;
+let viewScale = 1;
+let offsetX = 0;
+let offsetY = 0;
+
+function updateLayout() {
+  viewScale = min(windowWidth, windowHeight) / W;
+  offsetX = (windowWidth - W * viewScale) / 2;
+  offsetY = (windowHeight - H * viewScale) / 2;
+}
+
 // Off-screen layer so chord trails fade independently from crisp UI elements
 let trailLayer;
 
@@ -25,12 +38,10 @@ const maxVisibleChars = 42;
 const charSpacing = 14.5;
 
 function setup() {
-  createCanvas(800, 800);
+  createCanvas(windowWidth, windowHeight);
   colorMode(HSB, 10, 100, 100, 100);
-
-  trailLayer = createGraphics(width, height);
-  trailLayer.colorMode(HSB, 10, 100, 100, 100);
-  trailLayer.background(0, 0, 4);
+  updateLayout();
+  makeTrailLayer();
 
   // Initialize the first two digits (3.1)
   prevDigit = nextPiDigit();
@@ -48,11 +59,23 @@ function setup() {
   ctrlScale2 = random(0.18, 0.42);
 }
 
+function makeTrailLayer() {
+  trailLayer = createGraphics(windowWidth, windowHeight);
+  trailLayer.colorMode(HSB, 10, 100, 100, 100);
+  trailLayer.background(0, 0, 4);
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  updateLayout();
+  makeTrailLayer();
+}
+
 function draw() {
   background(0, 0, 4);
 
-  let cx = width / 2.0;
-  let cy = height / 2.0 - 25;
+  let cx = W / 2.0;
+  let cy = H / 2.0 - 25;
   let radius = 285;
 
   // Advance animation with gentle cubic easing
@@ -71,9 +94,12 @@ function draw() {
   let cy2 = cy + sin(a2) * (radius * ctrlScale2);
 
   // Draw fading trails onto the dedicated graphics buffer
+  trailLayer.push();
+  trailLayer.translate(offsetX, offsetY);
+  trailLayer.scale(viewScale);
   trailLayer.noStroke();
   trailLayer.fill(0, 0, 4, 2.2);
-  trailLayer.rect(0, 0, width, height);
+  trailLayer.rect(0, 0, W, H);
 
   trailLayer.noFill();
   trailLayer.strokeWeight(2.0);
@@ -87,9 +113,14 @@ function draw() {
     trailLayer.vertex(bx, by);
   }
   trailLayer.endShape();
+  trailLayer.pop();
 
-  // Render the accumulated trails
+  // Render the accumulated trails (already in screen space), then scale everything else
   image(trailLayer, 0, 0, width, height);
+
+  push();
+  translate(offsetX, offsetY);
+  scale(viewScale);
 
   // Draw a soft glowing spark at the leading tip of the curve
   let tipX = bezierPoint(x1, cx1, cx2, x2, t1);
@@ -115,6 +146,7 @@ function draw() {
   drawDialAndLabels(cx, cy, radius);
   drawCenterPiSymbol(cx, cy);
   drawSmoothTickerHUD();
+  pop();
 }
 
 function pickNewChordAngles() {
@@ -182,17 +214,17 @@ function drawSmoothTickerHUD() {
   // Subtle divider line above the ticker
   stroke(0, 0, 100, 8);
   strokeWeight(1);
-  line(width * 0.15, height - 74, width * 0.85, height - 74);
+  line(W * 0.15, H - 74, W * 0.85, H - 74);
 
   noStroke();
   textAlign(CENTER, CENTER);
   textSize(12);
   fill(0, 0, 50, 80);
-  text("DIGIT #" + digitCount, width / 2.0, height - 56);
+  text("DIGIT #" + digitCount, W / 2.0, H - 56);
 
   // Update positions and draw each character with smooth horizontal glide and edge fades
   let total = ticker.length;
-  let rightAnchor = width / 2.0 + (min(total, maxVisibleChars) * charSpacing) / 2.0 - charSpacing * 0.5;
+  let rightAnchor = W / 2.0 + (min(total, maxVisibleChars) * charSpacing) / 2.0 - charSpacing * 0.5;
 
   textSize(19);
   for (let i = 0; i < total; i++) {
@@ -219,7 +251,7 @@ function drawSmoothTickerHUD() {
       fill(0, 0, 80, finalAlpha);
     }
 
-    text(sc.ch, sc.x, height - 26);
+    text(sc.ch, sc.x, H - 26);
   }
 
   // Remove characters once completely faded out on the left
@@ -229,7 +261,7 @@ function drawSmoothTickerHUD() {
 }
 
 function addStreamChar(ch, digit) {
-  let startX = width / 2.0 + (min(ticker.length + 1, maxVisibleChars) * charSpacing) / 2.0 + 10;
+  let startX = W / 2.0 + (min(ticker.length + 1, maxVisibleChars) * charSpacing) / 2.0 + 10;
   ticker.push(new StreamChar(ch, digit, startX));
 }
 
