@@ -8,14 +8,20 @@ const TARGET_IMAGE_BASE64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAA
 const DURATION_MS = 10000; // total time for the transformation
 const EASE_POWER = 3;      // higher = slower start, more dramatic acceleration
 const MAX_DELAY = 0.3;     // max random start delay per pixel (0-1 of total time)
+const FILL = 0.9;          // fraction of the shorter screen side the image occupies
+const BG = 20;             // background grey
 
 let targetImg;
+let targetData = [];
 let particles = [];
 let gridSize = 200;
 let isShifting = false;
 let imageLoaded = false;
-let progress = 0; // 0 -> 1 over the whole transformation
+let progress = 0;
 let fileInput;
+
+// Layout (recalculated whenever the window changes size)
+let cell = 1, offX = 0, offY = 0;
 
 function preload() {
   let src = TARGET_IMAGE_BASE64.startsWith("data:")
@@ -25,18 +31,59 @@ function preload() {
 }
 
 function setup() {
-  createCanvas(600, 600);
   pixelDensity(1);
+  createCanvas(windowWidth, windowHeight);
+  updateLayout();
 
-  targetImg.resize(gridSize, gridSize);
-  targetImg.loadPixels();
+  // Target image is fitted whole (no distortion) into the grid
+  targetData = imageToGrid(targetImg, true);
 
   fileInput = createFileInput(fileSelected);
   fileInput.hide();
 }
 
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  updateLayout();
+}
+
+function updateLayout() {
+  let size = min(width, height) * FILL;
+  cell = size / gridSize;
+  offX = (width - size) / 2;
+  offY = (height - size) / 2;
+}
+
+// Draws an image into a gridSize x gridSize buffer without squashing it,
+// and returns the pixel data as an array of {r, g, b, br}.
+// fit = true  -> whole image visible (letterboxed with the background colour)
+// fit = false -> fills the grid, centre-cropped
+function imageToGrid(img, fit) {
+  let g = createGraphics(gridSize, gridSize);
+  g.pixelDensity(1);
+  g.background(BG);
+
+  let s = fit
+    ? min(gridSize / img.width, gridSize / img.height)
+    : max(gridSize / img.width, gridSize / img.height);
+  let w = img.width * s;
+  let h = img.height * s;
+  g.image(img, (gridSize - w) / 2, (gridSize - h) / 2, w, h);
+
+  g.loadPixels();
+  let out = [];
+  for (let i = 0; i < gridSize * gridSize; i++) {
+    let r = g.pixels[i * 4];
+    let gr = g.pixels[i * 4 + 1];
+    let b = g.pixels[i * 4 + 2];
+    out.push({ r: r, g: gr, b: b, br: max(r, gr, b) });
+  }
+  g.remove();
+  return out;
+}
+
 function draw() {
-  background(20);
+  background(BG);
 
   if (!imageLoaded) {
     fill(255);
@@ -77,37 +124,27 @@ function fileSelected(file) {
   if (file.type !== "image") return;
 
   loadImage(file.data, (userImg) => {
-    userImg.resize(gridSize, gridSize);
-    userImg.loadPixels();
+    // User image fills the grid (centre-cropped) so every cell holds real image data
+    let userData = imageToGrid(userImg, false);
 
     let userPixels = [];
     let targetPixels = [];
-
     for (let y = 0; y < gridSize; y++) {
       for (let x = 0; x < gridSize; x++) {
-        let index = (x + y * gridSize) * 4;
-        let screenX = map(x, 0, gridSize, 0, width);
-        let screenY = map(y, 0, gridSize, 0, height);
-
-        userPixels.push(new PixelData(
-          screenX, screenY,
-          userImg.pixels[index], userImg.pixels[index + 1], userImg.pixels[index + 2]
-        ));
-        targetPixels.push(new PixelData(
-          screenX, screenY,
-          targetImg.pixels[index], targetImg.pixels[index + 1], targetImg.pixels[index + 2]
-        ));
+        let i = x + y * gridSize;
+        userPixels.push({ x: x, y: y, d: userData[i] });
+        targetPixels.push({ x: x, y: y, d: targetData[i] });
       }
     }
 
-    userPixels.sort((a, b) => a.b - b.b);
-    targetPixels.sort((a, b) => a.b - b.b);
+    userPixels.sort((a, b) => a.d.br - b.d.br);
+    targetPixels.sort((a, b) => a.d.br - b.d.br);
 
     particles = [];
     for (let i = 0; i < userPixels.length; i++) {
-      let start = userPixels[i];
-      let end = targetPixels[i];
-      particles.push(new PixelParticle(start.x, start.y, end.x, end.y, start.r, start.g, start.b8));
+      let s = userPixels[i];
+      let e = targetPixels[i];
+      particles.push(new PixelParticle(s.x, s.y, e.x, e.y, s.d.r, s.d.g, s.d.b));
     }
 
     progress = 0;
@@ -116,18 +153,9 @@ function fileSelected(file) {
   });
 }
 
-class PixelData {
-  constructor(x, y, r, g, b) {
-    this.x = x;
-    this.y = y;
-    this.r = r;
-    this.g = g;
-    this.b8 = b;
-    this.b = max(r, g, b);
-  }
-}
-
 class PixelParticle {
+  // x, y, tx, ty are in grid coordinates (0 to gridSize), so the
+  // animation scales automatically with the window
   constructor(x, y, tx, ty, r, g, b) {
     this.startX = x;
     this.startY = y;
@@ -138,25 +166,28 @@ class PixelParticle {
     this.r = r;
     this.g = g;
     this.b = b;
-    // Each pixel sets off at a slightly different moment, but all arrive at progress = 1
     this.delay = random(0, MAX_DELAY);
   }
 
   update(t) {
-    // Remap global progress to this pixel's own 0-1 range
     let local = constrain((t - this.delay) / (1 - this.delay), 0, 1);
-    // Ease-in: slow at first, accelerating towards the end
     let eased = pow(local, EASE_POWER);
     this.x = lerp(this.startX, this.targetX, eased);
     this.y = lerp(this.startY, this.targetY, eased);
   }
 
   display() {
-    let px = constrain(int(this.x), 0, width - 3);
-    let py = constrain(int(this.y), 0, height - 3);
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) {
-        let idx = ((px + i) + (py + j) * width) * 4;
+    let px = floor(offX + this.x * cell);
+    let py = floor(offY + this.y * cell);
+    let s = ceil(cell); // block size, so there are no gaps between pixels
+
+    for (let i = 0; i < s; i++) {
+      let xx = px + i;
+      if (xx < 0 || xx >= width) continue;
+      for (let j = 0; j < s; j++) {
+        let yy = py + j;
+        if (yy < 0 || yy >= height) continue;
+        let idx = (xx + yy * width) * 4;
         pixels[idx] = this.r;
         pixels[idx + 1] = this.g;
         pixels[idx + 2] = this.b;
