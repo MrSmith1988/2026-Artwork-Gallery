@@ -231,7 +231,7 @@ def find(folder, stem, exts):
 
 def media(folder):
     if (folder / "sketch" / "index.html").exists():
-        return '<iframe src="sketch/index.html" width="800" height="600"></iframe>'
+        return '<iframe src="sketch/index.html" width="800" height="600" allow="camera"></iframe>'
     video = find(folder, "sketch", ["mp4", "webm"])
     if video:
         return f'<video src="{video}" controls loop muted playsinline></video>'
