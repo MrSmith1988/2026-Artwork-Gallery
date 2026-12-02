@@ -54,6 +54,7 @@ let seeds = [];
 
 let intro = true, paused = false;
 let cx, cy, ground;
+let sc = 1, W = 1100, H = 900;   // scale, and the window size in sketch units
 
 const INTRO = [
   "An average human life is about 4,000 weeks.",
@@ -64,12 +65,10 @@ const INTRO = [
 
 
 function setup() {
-  createCanvas(1100, 900);
+  createCanvas(windowWidth, windowHeight);
   GOLDEN = PI * (3 - sqrt(5));
   textFont("sans-serif");
-  cx = width / 2;
-  cy = height / 2 - 20;
-  ground = height - 16;
+  layout();
 
   let spread = R_SEED / sqrt(WEEKS);
   for (let i = 0; i < WEEKS; i++) {
@@ -78,6 +77,21 @@ function setup() {
     sy[i] = sin(i * GOLDEN) * r;
   }
   newLife();
+}
+
+// the sketch is designed at 1100 x 900 and scaled to fit the window
+function layout() {
+  sc = min(width / 1100, height / 900);
+  W = width / sc;
+  H = height / sc;
+  cx = W / 2;
+  cy = H / 2 - 20;
+  ground = H - 16;
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  layout();
 }
 
 function newLife() {
@@ -101,6 +115,8 @@ function draw() {
   background(9, 8, 15);
   if (!paused) update();
 
+  push();
+  scale(sc);
   drawGround();
 
   push();
@@ -116,9 +132,10 @@ function draw() {
   // being distracted turns the world cold and dim
   noStroke();
   fill(8, 18, 45, 110 * restless);
-  rect(0, 0, width, height);
+  rect(0, 0, W, H);
 
   drawWords();
+  pop();
 }
 
 
@@ -339,7 +356,7 @@ function drawGround() {
   noStroke();
   for (let i = 0; i < 50; i++) {
     fill(28, 24, 38, 4);
-    rect(0, ground - 60 + i * 1.6, width, height);
+    rect(0, ground - 60 + i * 1.6, W, H);
   }
 }
 
@@ -370,7 +387,7 @@ function drawWords() {
       let a = constrain(min(t, 200 - t) / 30.0, 0, 1);
       textSize(24);
       fill(245, 240, 232, 235 * a);
-      text(INTRO[i], width / 2, 56);
+      text(INTRO[i], W / 2, 56);
     }
   }
 
@@ -378,10 +395,10 @@ function drawWords() {
   if (phase === LIVING) {
     textSize(15);
     fill(245, 240, 232, 150);
-    text("age " + floor(lived / 52), width / 2, height - 52);
+    text("age " + floor(lived / 52), W / 2, H - 52);
     let c = lerpRGB([255, 214, 140], [120, 165, 255], restless);
     fill(c[0], c[1], c[2], 220);
-    text(restless < 0.3 ? "present" : "distracted", width / 2, height - 32);
+    text(restless < 0.3 ? "present" : "distracted", W / 2, H - 32);
   }
 
   // the end of a life
@@ -391,7 +408,7 @@ function drawWords() {
     let total = round(WEEKS / 52.0);
     textSize(24);
     fill(245, 240, 232, 240 * a);
-    text("You were present for " + years + " of your " + total + " years.", width / 2, 56);
+    text("You were present for " + years + " of your " + total + " years.", W / 2, 56);
   }
 }
 
