@@ -1,6 +1,7 @@
-// "Unmute" - p5.js version
-// Needs the p5.sound library (included in the default p5 web editor template).
-// Click / tap once to enable the microphone (browsers require a user gesture).
+// "silence doesn't save you" - p5.js version
+// No p5.sound needed: the mic is read with the browser's Web Audio API.
+// Click / tap / press a key once to enable the microphone (browsers require a user gesture).
+// The microphone only works on https:// or http://localhost (not file://).
 
 // Logical "stage" size. Everything is drawn in these coordinates
 // and scaled to fit the window, so it works on any screen size.
@@ -10,7 +11,8 @@ const H = 520;
 // Tweak this if the mic feels too quiet or too sensitive
 const SENSITIVITY = 1.0;
 
-let mic, amp, fft;
+let audioCtx, analyser, timeData, freqData;
+let level = 0;
 const bands = 32;
 let spectrum = [];
 let micStarted = false;
@@ -31,12 +33,6 @@ function setup() {
   textFont("Courier");
   textSize(12);
 
-  mic = new p5.AudioIn();
-  amp = new p5.Amplitude();
-  amp.setInput(mic);
-  fft = new p5.FFT(0.8, bands);
-  fft.setInput(mic);
-
   for (let i = 0; i < numCams; i++) {
     cx[i] = 65 + (i % 7) * 105;
     cy[i] = i < 7 ? 145 : 295;
@@ -55,11 +51,53 @@ function windowResized() {
 
 function startMic() {
   if (micStarted) return;
-  userStartAudio();
-  mic.start(
-    () => { micStarted = true; },
-    () => { micError = true; }
-  );
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      micError = true;
+      return;
+    }
+    audioCtx = new AC();
+    audioCtx.resume();
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then((stream) => {
+        const src = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.8;
+        src.connect(analyser);
+        timeData = new Uint8Array(analyser.fftSize);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        micStarted = true;
+      })
+      .catch(() => { micError = true; });
+  } catch (e) {
+    micError = true;
+  }
+}
+
+function readAudio() {
+  // Volume (RMS of the waveform)
+  analyser.getByteTimeDomainData(timeData);
+  let sum = 0;
+  for (let i = 0; i < timeData.length; i++) {
+    const v = (timeData[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / timeData.length);
+  level = lerp(level, rms, 0.5);
+
+  // 32 log-spaced bands from the spectrum
+  analyser.getByteFrequencyData(freqData);
+  const out = [];
+  for (let b = 0; b < bands; b++) {
+    const lo = Math.floor(Math.pow(256, b / bands));
+    const hi = max(lo + 1, Math.floor(Math.pow(256, (b + 1) / bands)));
+    let t = 0;
+    for (let k = lo; k < hi; k++) t += freqData[k];
+    out.push(t / (hi - lo));
+  }
+  return out;
 }
 
 function mousePressed() { startMic(); }
@@ -92,8 +130,8 @@ function drawScene() {
 
   let vol = 0;
   if (micStarted) {
-    vol = amp.getLevel() * SENSITIVITY;
-    spectrum = fft.analyze();
+    spectrum = readAudio();
+    vol = level * SENSITIVITY;
   } else {
     spectrum = new Array(bands).fill(0);
   }
