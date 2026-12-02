@@ -302,7 +302,7 @@ for i, art in enumerate(artworks):
   {pager}
   <div class="desc">{desc}</div>
   <div class="frame">{media(folder)}</div>
-  <a class="vote" href="{esc(VOTE_URL)}" target="_blank" rel="noopener">&#11088; Vote for this artwork</a>
+  <a class="vote" href="{esc(VOTE_URL)}" target="_blank" rel="noopener">&#11088; Cast your vote</a>
 </main>
 <footer>{esc(SITE_TITLE)}</footer>
 </body></html>"""
