@@ -114,10 +114,12 @@ main {
 }
 .desc {
   max-width: 650px;
-  margin-top: 2rem;
+  margin: 0 0 1.75rem;
   font-size: 1.1rem;
   line-height: 1.7;
 }
+.desc p { margin: 0 0 0.75rem; }
+.desc p:last-child { margin-bottom: 0; }
 
 /* ---------- Buttons ---------- */
 .back {
@@ -298,9 +300,9 @@ for i, art in enumerate(artworks):
 </header>
 <main class="art-page">
   {pager}
-  <div class="frame">{media(folder)}</div>
   <div class="desc">{desc}</div>
-  <a class="vote" href="{esc(VOTE_URL)}" target="_blank" rel="noopener">&#11088; Cast your vote</a>
+  <div class="frame">{media(folder)}</div>
+  <a class="vote" href="{esc(VOTE_URL)}" target="_blank" rel="noopener">&#11088; Vote for this artwork</a>
 </main>
 <footer>{esc(SITE_TITLE)}</footer>
 </body></html>"""
