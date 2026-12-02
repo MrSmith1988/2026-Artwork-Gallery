@@ -2,7 +2,8 @@ import json, shutil, html
 from pathlib import Path
 
 SITE_TITLE = "2026 Artwork Gallery"
-TAGLINE = "Explore the artworks, then vote for your favourites!\nArtworks are optimised for desktop browsers, but should mostly work on mobile as well."
+TAGLINE = "Explore the artworks, then vote for your favourites!"
+SECONDLINE = "Artworks are optimised for desktop browsers, but should mostly work on mobile as well."
 VOTE_URL = "https://docs.google.com/forms/d/e/1FAIpQLScty1B1h56Q0ij4ZpwWIRyf7yWUtur0U_ki2bEeegkOISilow/viewform?usp=header"   # change this later
 SRC, OUT = Path("artworks"), Path("_site")
 
@@ -44,7 +45,7 @@ header.site h1 {
   letter-spacing: 0.5px;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
-.tagline, .artist {
+.tagline, .secondline{
   margin: 0.6rem 0 0;
   font-size: 1.15rem;
   opacity: 0.92;
@@ -257,7 +258,6 @@ for folder in sorted(p for p in SRC.iterdir() if p.is_dir()):
         "folder": folder,
         "slug": slug,
         "title": info.get("title", slug.replace("-", " ").title()),
-        "artist": info.get("artist", ""),
         "description": info.get("description", ""),
     })
 
@@ -268,7 +268,6 @@ cards = []
 for i, art in enumerate(artworks):
     folder, slug, title = art["folder"], art["slug"], art["title"]
     desc = "".join(f"<p>{esc(p)}</p>" for p in art["description"].split("\n\n") if p.strip())
-    byline = f'<p class="artist">by {esc(art["artist"])}</p>' if art["artist"] else ""
 
     # Neighbours (wraps around: Previous on the first goes to the last, and vice versa)
     prev_art = artworks[(i - 1) % total]
@@ -322,6 +321,7 @@ index = f"""<!DOCTYPE html>
 <header class="site">
   <h1>{esc(SITE_TITLE)}</h1>
   <p class="tagline">{esc(TAGLINE)}</p>
+  <p class="secondline">{esc(SECONDLINE)}</p>
 </header>
 <main>
   <div class="grid">{grid}</div>
