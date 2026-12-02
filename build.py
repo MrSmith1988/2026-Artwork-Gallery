@@ -295,7 +295,6 @@ for i, art in enumerate(artworks):
 <header class="site compact">
   <a class="back" href="../../">&larr; All artworks</a>
   <h1>{esc(title)}</h1>
-  {byline}
 </header>
 <main class="art-page">
   {pager}
