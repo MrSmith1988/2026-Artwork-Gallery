@@ -590,12 +590,19 @@ class TrainPoint {
   }
 }
 
-// ---------- Touch input ----------
-// Returning false stops page scrolling and the browser's delayed "fake" mouse events.
+// ---------- Input ----------
+// Note: p5 calls touchStarted/touchMoved/touchEnded for MOUSE clicks too when the sketch has no
+// mousePressed/mouseDragged/mouseReleased. That switched the map into "touch mode" on the first
+// click and made it ignore the mouse. Defining the mouse handlers below stops that, and the
+// touch handlers also check that the event really is a touch.
 
-function touchStarted() {
-  usingTouch = true;
-  return false;
+function isRealTouch(e) {
+  return !e || !e.type || e.type.indexOf("touch") === 0;
+}
+
+function touchStarted(e) {
+  if (isRealTouch(e)) usingTouch = true;
+  return false; // stops page scrolling and the browser's delayed "fake" mouse events
 }
 
 function touchMoved() {
@@ -603,5 +610,26 @@ function touchMoved() {
 }
 
 function touchEnded() {
+  return false;
+}
+
+// Mouse: a real mouse takes over again (e.g. on touch-screen laptops)
+function mousePressed() {
+  usingTouch = false;
+  return false;
+}
+
+function mouseMoved() {
+  if (usingTouch && touches.length === 0) {
+    usingTouch = false;
+    stickyKey = null;
+  }
+}
+
+function mouseDragged() {
+  return false;
+}
+
+function mouseReleased() {
   return false;
 }
