@@ -51,7 +51,8 @@ let dust = [];
 let stageScale = 1, stageX = 0, stageY = 0;
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  const cnv = createCanvas(windowWidth, windowHeight);
+  cnv.style("touch-action", "none"); // no page scrolling / zooming on touch screens
   strokeCap(ROUND);
   textFont("Arial");
   pcol = [
@@ -868,25 +869,35 @@ function skipToNext() {
 }
 
 function keyPressed() {
-  if (key === "n" || key === "N") {
+  const k = (key || "").toLowerCase();
+  if (k === "n" || keyCode === 78) {
     skipToNext();
-  } else if (key === "u" || key === "U") {
+  } else if (k === "u" || keyCode === 85) {
     forceUltimate = true;
     skipToNext();
-  } else if (key === "r" || key === "R") {
+  } else if (k === "r" || keyCode === 82) {
     for (let i = 0; i < 1000; i++) {
       counts[rollRandom()]++;
       opens++;
     }
-  } else if (key === "s" || key === "S") {
+  } else if (k === "s" || keyCode === 83) {
     // Save just the stage area, not the black bars around it
     const img = get(round(stageX), round(stageY), round(W * stageScale), round(H * stageScale));
     save(img, "treasure-" + nf(saveCount++, 4) + ".png");
   }
 }
 
-// Tap to skip on touch screens (no keyboard there)
-function touchStarted() {
+// Mouse: click the sketch to give it keyboard focus.
+// (Do NOT return false here: cancelling the mouse-down stops the page/iframe taking focus,
+// which is what made the keys appear dead. It must also not skip the chest.)
+function mousePressed() {
+  window.focus();
+}
+
+// Tap to skip on touch screens (no keyboard there). Only real touches count,
+// because p5 would otherwise also call this for mouse clicks.
+function touchStarted(e) {
+  if (e && e.type && e.type.indexOf("touch") !== 0) return;
   skipToNext();
   return false;
 }
