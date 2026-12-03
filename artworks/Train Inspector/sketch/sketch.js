@@ -1,156 +1,177 @@
-// Live Sydney Trains + Metro map - p5.js version (written for p5 1.x)
+// Live Sydney Trains + Metro map - p5.js version
+// Mouse: hover a vehicle to highlight its line.
+// Touch: tap (or drag a finger over) a vehicle to highlight its line; tap empty space to clear.
+// The map fills the whole window and re-fits when the window is resized.
 //
-// NOTE: this calls the Transport for NSW API straight from the browser.
-// If the browser blocks it (CORS error), set PROXY_URL below to a small proxy
-// that forwards requests and adds CORS headers (e.g. "https://my-proxy.example/?url=").
+// Note: the browser must be allowed to read the worker URLs (CORS).
+// If you see "Error: Failed to fetch", the worker needs to send
+// an Access-Control-Allow-Origin header.
 
-// Don't publish this file with a real key in it - anyone can read client-side JS.
-const API_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI0UDdKbk5OeE5nR0luNmExSU9jOUFacXFFLWNUS0xIbGREWlo4cFBNTHBVIiwiaWF0IjoxNzk1NDgwNTEwfQ.n6z5nXREB_c4lWaH-Vf2t31GlK2x6859hXYZzCxbRow";
-const PROXY_URL = "";
+const SYDNEY_TRAINS_URL = "https://ancient-boat-f7e6.abheerpsingh18.workers.dev/sydneytrains";
+const METRO_URL = "https://ancient-boat-f7e6.abheerpsingh18.workers.dev/metro";
 
-const SYDNEY_TRAINS_URL = "https://api.transport.nsw.gov.au/v2/gtfs/vehiclepos/sydneytrains?debug=true";
-const METRO_URL = "https://api.transport.nsw.gov.au/v2/gtfs/vehiclepos/metro?debug=true";
-
-// Logical stage size. Everything is drawn in these coordinates and scaled to
-// fit the window, so the sketch works on any screen size.
-const W = 900;
-const H = 700;
-
-const refreshMs = 1000;
-let lastFetch = -refreshMs;
+let vehicles = new Map();
+let majorStations = [];
+let lastFetch = -100000;
+const refreshMs = 3000;
 let loading = false;
 let status = "Fetching live data...";
 
-const vehicles = new Map();
-const majorStations = [];
-
-// Stage-space mouse position (updated each frame)
-let mx = -1000, my = -1000;
-
-// Greater Sydney bounds
+// Greater Sydney bounds (extends to -34.20 to frame Garie Beach)
 const minLat = -34.20, maxLat = -33.55;
 const minLon = 150.65, maxLon = 151.38;
 
-// 30 coastal points north-to-south: Barrenjoey Head to Garie Beach (lat, lon)
+// Layout values, recalculated every frame from the window size
+let M = 50;   // margin around the map
+let u = 1;    // size scale for markers / text
+
+// Touch state
+let usingTouch = false;
+let stickyKey = null;       // vehicle selected by touch (stays after the finger lifts)
+let lastPtrX = 0, lastPtrY = 0;
+
+// 30 coastal points ordered north-to-south: Barrenjoey Head to Garie Beach (lat, lon)
 const sydneyCoast = [
-  [-33.5801, 151.3298], [-33.6033, 151.3246], [-33.6068, 151.3346],
-  [-33.6356, 151.3324], [-33.6465, 151.3268], [-33.6548, 151.3235],
-  [-33.6657, 151.3211], [-33.6776, 151.3125], [-33.6938, 151.3090],
-  [-33.7115, 151.3032], [-33.7336, 151.3016], [-33.7423, 151.3175],
-  [-33.7538, 151.2982], [-33.7705, 151.2952], [-33.7814, 151.2907],
-  [-33.7946, 151.2882], [-33.8007, 151.2974], [-33.8266, 151.3005],
-  [-33.8339, 151.2811], [-33.8908, 151.2815], [-33.8997, 151.2706],
-  [-33.9036, 151.2683], [-33.9204, 151.2584], [-33.9496, 151.2571],
-  [-33.9678, 151.2614], [-33.9985, 151.2485], [-34.0175, 151.2305],
-  [-34.0485, 151.1585], [-34.1381, 151.1167], [-34.1705, 151.0695]
+  [-33.5801, 151.3298], // 1. Barrenjoey Head
+  [-33.6033, 151.3246], // 2. Palm Beach (South)
+  [-33.6068, 151.3346], // 3. Whale Beach
+  [-33.6356, 151.3324], // 4. Avalon Beach
+  [-33.6465, 151.3268], // 5. Bilgola Beach
+  [-33.6548, 151.3235], // 6. Newport Beach
+  [-33.6657, 151.3211], // 7. Bungan Head
+  [-33.6776, 151.3125], // 8. Mona Vale Beach
+  [-33.6938, 151.3090], // 9. Warriewood Beach
+  [-33.7115, 151.3032], // 10. Narrabeen Beach (North)
+  [-33.7336, 151.3016], // 11. Collaroy Beach
+  [-33.7423, 151.3175], // 12. Long Reef Point
+  [-33.7538, 151.2982], // 13. Dee Why Beach
+  [-33.7705, 151.2952], // 14. Curl Curl Beach
+  [-33.7814, 151.2907], // 15. Freshwater Beach
+  [-33.7946, 151.2882], // 16. Manly Beach
+  [-33.8007, 151.2974], // 17. Shelly Beach
+  [-33.8266, 151.3005], // 18. North Head
+  [-33.8339, 151.2811], // 19. South Head
+  [-33.8908, 151.2815], // 20. Bondi Beach
+  [-33.8997, 151.2706], // 21. Tamarama Beach
+  [-33.9036, 151.2683], // 22. Bronte Beach
+  [-33.9204, 151.2584], // 23. Coogee Beach
+  [-33.9496, 151.2571], // 24. Maroubra Beach
+  [-33.9678, 151.2614], // 25. Malabar Headland
+  [-33.9985, 151.2485], // 26. Cape Banks
+  [-34.0175, 151.2305], // 27. Cape Solander
+  [-34.0485, 151.1585], // 28. Cronulla Beach
+  [-34.1381, 151.1167], // 29. Wattamolla
+  [-34.1705, 151.0695]  // 30. Garie Beach
 ];
 
 function setupStations() {
-  const list = [
-    ["Central", -33.8832, 151.2070],
-    ["Bondi Jct", -33.8914, 151.2564],
-    ["Chatswood", -33.7969, 151.1832],
-    ["Tallawong", -33.6908, 150.9056],
-    ["Epping", -33.7725, 151.0819],
-    ["Hornsby", -33.7025, 151.0989],
-    ["Strathfield", -33.8711, 151.0942],
-    ["Parramatta", -33.8175, 151.0042],
-    ["Penrith", -33.7511, 150.6942],
-    ["Liverpool", -33.9200, 150.9256],
-    ["Sydenham", -33.9147, 151.1678],
-    ["Hurstville", -33.9639, 151.1028],
-    ["Sutherland", -34.0317, 151.0569],
-    ["Bankstown", -33.9178, 151.0347],
-    ["Richmond", -33.5978, 150.7525],
-    ["Blacktown", -33.7686, 150.9081]
-  ];
-  for (const [name, lat, lon] of list) majorStations.push({ name, lat, lon });
+  const add = (name, lat, lon) => majorStations.push({ name, lat, lon });
+  add("Central",      -33.8832, 151.2070);
+  add("Bondi Jct",    -33.8914, 151.2564);
+  add("Chatswood",    -33.7969, 151.1832);
+  add("Tallawong",    -33.6908, 150.9056);
+  add("Epping",       -33.7725, 151.0819);
+  add("Hornsby",      -33.7025, 151.0989);
+  add("Strathfield",  -33.8711, 151.0942);
+  add("Parramatta",   -33.8175, 151.0042);
+  add("Penrith",      -33.7511, 150.6942);
+  add("Liverpool",    -33.9200, 150.9256);
+  add("Sydenham",     -33.9147, 151.1678);
+  add("Hurstville",   -33.9639, 151.1028);
+  add("Sutherland",   -34.0317, 151.0569);
+  add("Bankstown",    -33.9178, 151.0347);
+  add("Richmond",     -33.5978, 150.7525);
+  add("Blacktown",    -33.7686, 150.9081);
 }
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  const cnv = createCanvas(windowWidth, windowHeight);
+  cnv.style("touch-action", "none"); // no page scrolling / zooming while using the map
+  textFont("Arial");
   setupStations();
-  loadFeed();
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
 }
 
-function draw() {
-  background(10, 12, 16);
-
-  // Fit the stage inside the window
-  const s = min(width / W, height / H);
-  const ox = (width - W * s) / 2;
-  const oy = (height - H * s) / 2;
-  mx = (mouseX - ox) / s;
-  my = (mouseY - oy) / s;
-
-  push();
-  translate(ox, oy);
-  scale(s);
-  drawingContext.save();
-  drawingContext.beginPath();
-  drawingContext.rect(0, 0, W, H);
-  drawingContext.clip();
-
-  drawScene();
-
-  drawingContext.restore();
-  pop();
+// Pointer = first finger, or the mouse. Returns null when a finger has been lifted.
+function getPointer() {
+  if (touches.length > 0) return { x: touches[0].x, y: touches[0].y };
+  if (usingTouch) return null;
+  return { x: mouseX, y: mouseY };
 }
 
-function drawScene() {
+function draw() {
+  M = constrain(min(width, height) * 0.07, 18, 50);
+  u = constrain(min(width, height) / 700, 1, 1.4);
+
   background(18, 22, 28);
+  rectMode(CORNER);
+  textAlign(LEFT, BASELINE);
+
   drawSydneyMapOverlay();
 
-  if (millis() - lastFetch > refreshMs && !loading) {
+  if (millis() - lastFetch > refreshMs) {
     lastFetch = millis();
     loadFeed();
   }
 
+  // --- find the hovered / selected vehicle ---
+  const ptr = getPointer();
   let hovered = null;
-  let hoveredX = 0, hoveredY = 0;
-  let bestDist = 14.0;
+  let hoveredKey = null;
 
-  for (const t of vehicles.values()) {
-    t.updateHeading();
-    const x = lonToX(t.lon);
-    const y = latToY(t.lat);
-    const d = dist(mx, my, x, y);
-    if (d < bestDist) {
-      bestDist = d;
-      hovered = t;
-      hoveredX = x;
-      hoveredY = y;
+  for (const t of vehicles.values()) t.updateHeading();
+
+  if (ptr) {
+    lastPtrX = ptr.x;
+    lastPtrY = ptr.y;
+    let bestDist = usingTouch ? 32 * u : 14 * u;
+    for (const [key, t] of vehicles) {
+      const d = dist(ptr.x, ptr.y, lonToX(t.lon), latToY(t.lat));
+      if (d < bestDist) {
+        bestDist = d;
+        hovered = t;
+        hoveredKey = key;
+      }
     }
+    if (usingTouch) stickyKey = hoveredKey; // touching empty space clears the selection
+  } else if (usingTouch && stickyKey !== null) {
+    hovered = vehicles.get(stickyKey) || null; // finger lifted: keep selection
+    if (!hovered) stickyKey = null;
   }
 
   const activeLine = hovered ? hovered.lineName : null;
 
-  for (const t of vehicles.values()) drawSingleVehicle(t, false);
+  // Draw all vehicles first
+  for (const t of vehicles.values()) {
+    drawSingleVehicle(t, false);
+  }
 
-  // When hovering a line, darken everything and show that line's trains, stations and legend
+  // When a line is active, darken everything and show matching trains, stations and legend
   if (activeLine !== null) {
     noStroke();
     fill(12, 16, 22, 225);
-    rectMode(CORNER);
-    rect(0, 0, W, H);
+    rect(0, 0, width, height);
 
     for (const t of vehicles.values()) {
-      if (t.lineName === activeLine) drawSingleVehicle(t, true);
+      if (activeLine === t.lineName) {
+        drawSingleVehicle(t, true);
+      }
     }
+
     drawStationLabels();
     drawLegend();
   }
 
-  if (hovered) drawVehicleHoverTooltip(hovered, hoveredX, hoveredY);
+  if (hovered) {
+    drawVehicleHoverTooltip(hovered, lonToX(hovered.lon), latToY(hovered.lat), ptr);
+  }
 
-  fill(240);
   noStroke();
+  fill(240);
   textSize(14);
-  textAlign(LEFT, BASELINE);
   text(status, 20, 30);
 }
 
@@ -163,43 +184,56 @@ function drawSingleVehicle(t, withShadow) {
     fill(0, 0, 0, 120);
     if (t.mode === "METRO") {
       rectMode(CENTER);
-      square(x + 2, y + 2.5, 14);
+      square(x + 2 * u, y + 2.5 * u, 14 * u);
+      rectMode(CORNER);
     } else {
-      drawPointedCircleShape(x + 2, y + 2.5, 11, t.heading);
+      drawPointedCircleShape(x + 2 * u, y + 2.5 * u, 11 * u, t.heading);
     }
   }
 
   applyOccupancyFill(t.occ);
+
   noStroke();
   if (t.mode === "METRO") {
     rectMode(CENTER);
-    square(x, y, 11);
+    square(x, y, 11 * u);
+    rectMode(CORNER);
   } else {
-    drawPointedCircleShape(x, y, 9, t.heading);
+    drawPointedCircleShape(x, y, 9 * u, t.heading);
   }
-  rectMode(CORNER);
 }
 
-function drawVehicleHoverTooltip(t, vx, vy) {
+function drawVehicleHoverTooltip(t, vx, vy, ptr) {
   const lineText = "Line: " + t.lineName;
   const occText = formatOccupancyShort(t.occ);
 
-  textSize(11);
+  textSize(11 * u);
   const w1 = textWidth(lineText);
+  textSize(10 * u);
   const w2 = textWidth(occText);
-  const boxW = max(w1, w2) + 20;
-  const boxH = 40;
+  const boxW = max(w1, w2) + 20 * u;
+  const boxH = 40 * u;
 
-  let bx = mx + 14;
-  let by = my - boxH - 8;
-  if (bx + boxW > W - 54) bx = mx - boxW - 14;
-  if (by < 54) by = my + 14;
+  let bx, by;
+  if (usingTouch) {
+    // keep the tooltip clear of the finger: centred above the train
+    bx = constrain(vx - boxW / 2, 6, width - boxW - 6);
+    by = vy - boxH - 22 * u;
+    if (by < 6) by = vy + 22 * u;
+  } else {
+    const px = ptr ? ptr.x : lastPtrX;
+    const py = ptr ? ptr.y : lastPtrY;
+    bx = px + 14;
+    by = py - boxH - 8;
+    if (bx + boxW > width - M - 4) bx = px - boxW - 14;
+    if (by < M + 4) by = py + 14;
+  }
 
   const outlineCol = t.mode === "METRO" ? color(22, 131, 136) : color(236, 102, 6);
 
   noStroke();
   fill(255, 255, 255, 55);
-  ellipse(vx, vy, 22, 22);
+  ellipse(vx, vy, 22 * u, 22 * u);
 
   rectMode(CORNER);
   fill(15, 19, 25, 240);
@@ -209,12 +243,12 @@ function drawVehicleHoverTooltip(t, vx, vy) {
 
   noStroke();
   fill(235, 242, 250);
-  textSize(11);
-  text(lineText, bx + 10, by + 16);
+  textSize(11 * u);
+  text(lineText, bx + 10 * u, by + 16 * u);
 
   fill(175, 190, 210);
-  textSize(10);
-  text(occText, bx + 10, by + 31);
+  textSize(10 * u);
+  text(occText, bx + 10 * u, by + 31 * u);
 }
 
 function formatOccupancyShort(occ) {
@@ -232,9 +266,13 @@ function applyOccupancyFill(occ) {
     fill(144, 50, 61);
   } else if (occ.startsWith("PCT_")) {
     const pct = parseInt(occ.substring(4), 10);
-    if (pct < 40) fill(89, 118, 65);
-    else if (pct < 75) fill(188, 128, 52);
-    else fill(144, 50, 61);
+    if (pct < 40) {
+      fill(89, 118, 65);
+    } else if (pct < 75) {
+      fill(188, 128, 52);
+    } else {
+      fill(144, 50, 61);
+    }
   } else {
     fill(193, 169, 133);
   }
@@ -243,8 +281,12 @@ function applyOccupancyFill(occ) {
 function drawLegend() {
   const lw = 196;
   const lh = 150;
-  const lx = W - 50 - lw - 16;
-  const ly = H - 50 - lh - 16;
+
+  push();
+  translate(width - M - 16, height - M - 16); // bottom-right corner of the map
+  scale(u);
+  const lx = -lw;
+  const ly = -lh;
 
   rectMode(CORNER);
   fill(20, 25, 32, 225);
@@ -257,12 +299,15 @@ function drawLegend() {
   textSize(11);
   text("LEGEND", lx + 12, ly + 18);
 
+  // Vehicle mode shapes
+  noStroke();
   fill(193, 169, 133);
   drawPointedCircleShape(lx + 18, ly + 34, 8, 0);
   textSize(10);
   fill(210, 220, 234);
   text("Sydney Train", lx + 32, ly + 38);
 
+  noStroke();
   fill(193, 169, 133);
   rectMode(CENTER);
   square(lx + 18, ly + 52, 10);
@@ -270,11 +315,18 @@ function drawLegend() {
   fill(210, 220, 234);
   text("Sydney Metro", lx + 32, ly + 56);
 
+  // Divider line
   stroke(42, 52, 66);
   strokeWeight(1);
   line(lx + 12, ly + 66, lx + lw - 12, ly + 66);
 
-  const labels = ["Many seats / Empty", "Few seats", "Standing / Full", "Unknown / Unreported"];
+  // Occupancy colours
+  const labels = [
+    "Many seats / Empty",
+    "Few seats",
+    "Standing / Full",
+    "Unknown / Unreported"
+  ];
   const colors = [
     color(89, 118, 65),
     color(188, 128, 52),
@@ -290,10 +342,10 @@ function drawLegend() {
     fill(210, 220, 234);
     text(labels[i], lx + 32, rowY);
   }
+  pop();
 }
 
-// Subtle circular silhouette with a gentle directional tip along +X.
-// Uses the canvas API directly so it works on any p5 version.
+// Subtle circular silhouette with a gentle directional tip along +X
 function drawPointedCircleShape(cx, cy, radius, angle) {
   const r = radius * 0.88;
   const noseTipX = radius * 1.16;
@@ -303,24 +355,22 @@ function drawPointedCircleShape(cx, cy, radius, angle) {
   push();
   translate(cx, cy);
   rotate(angle);
-  const ctx = drawingContext;
-  ctx.beginPath();
-  ctx.moveTo(noseTipX, 0);
-  ctx.bezierCurveTo(noseTipX * 0.88, -shoulderY * 0.45, shoulderX, -shoulderY, 0, -r);
-  ctx.bezierCurveTo(-r * 0.55, -r, -r, -r * 0.55, -r, 0);
-  ctx.bezierCurveTo(-r, r * 0.55, -r * 0.55, r, 0, r);
-  ctx.bezierCurveTo(shoulderX, shoulderY, noseTipX * 0.88, shoulderY * 0.45, noseTipX, 0);
-  ctx.closePath();
-  ctx.fill();
+  beginShape();
+  vertex(noseTipX, 0);
+  bezierVertex(noseTipX * 0.88, -shoulderY * 0.45, shoulderX, -shoulderY, 0, -r);
+  bezierVertex(-r * 0.55, -r, -r, -r * 0.55, -r, 0);
+  bezierVertex(-r, r * 0.55, -r * 0.55, r, 0, r);
+  bezierVertex(shoulderX, shoulderY, noseTipX * 0.88, shoulderY * 0.45, noseTipX, 0);
+  endShape(CLOSE);
   pop();
 }
 
 function lonToX(lon) {
-  return map(lon, minLon, maxLon, 50, W - 50);
+  return map(lon, minLon, maxLon, M, width - M);
 }
 
 function latToY(lat) {
-  return map(lat, maxLat, minLat, 50, H - 50);
+  return map(lat, maxLat, minLat, M, height - M);
 }
 
 function drawPolyline(pts, col, weight) {
@@ -328,7 +378,9 @@ function drawPolyline(pts, col, weight) {
   stroke(col);
   strokeWeight(weight);
   beginShape();
-  for (const p of pts) vertex(lonToX(p[1]), latToY(p[0]));
+  for (let i = 0; i < pts.length; i++) {
+    vertex(lonToX(pts[i][1]), latToY(pts[i][0]));
+  }
   endShape();
 }
 
@@ -337,24 +389,26 @@ function drawSydneyMapOverlay() {
   stroke(50, 62, 78);
   strokeWeight(1.5);
   rectMode(CORNER);
-  rect(50, 50, W - 100, H - 100);
+  rect(M, M, width - 2 * M, height - 2 * M);
 
   stroke(32, 39, 50);
   strokeWeight(1);
-  for (let lon = 150.70; lon <= 151.35; lon += 0.10) {
+  for (let lon = 150.70; lon <= 151.35 + 1e-9; lon += 0.10) {
     const gx = lonToX(lon);
-    line(gx, 50, gx, H - 50);
+    line(gx, M, gx, height - M);
   }
-  for (let lat = -34.10; lat <= -33.60; lat += 0.10) {
+  for (let lat = -34.10; lat <= -33.60 + 1e-9; lat += 0.10) {
     const gy = latToY(lat);
-    line(50, gy, W - 50, gy);
+    line(M, gy, width - M, gy);
   }
 
   drawPolyline(sydneyCoast, color(80, 110, 145), 2.2);
 }
 
 function drawStationLabels() {
-  for (const s of majorStations) drawStationMarker(s.name, s.lat, s.lon);
+  for (const s of majorStations) {
+    drawStationMarker(s.name, s.lat, s.lon);
+  }
 }
 
 function drawOutlinedText(txt, tx, ty) {
@@ -372,37 +426,49 @@ function drawStationMarker(label, lat, lon) {
   const sy = latToY(lat);
   fill(210, 222, 238);
   noStroke();
-  ellipse(sx, sy, 4, 4);
-  textSize(10);
-  drawOutlinedText(label, sx + 6, sy + 3);
+  ellipse(sx, sy, 4 * u, 4 * u);
+  textSize(10 * u);
+  drawOutlinedText(label, sx + 6 * u, sy + 3 * u);
 }
 
 // ---------- Data loading ----------
 
 async function loadFeed() {
-  if (loading) return;
+  if (loading) return; // don't overlap requests
   loading = true;
-  lastFetch = millis();
   try {
     const latest = new Map();
-    const [trainCount, metroCount] = await Promise.all([
+    const results = await Promise.allSettled([
       fetchOneEndpoint(SYDNEY_TRAINS_URL, "TRAIN", latest),
       fetchOneEndpoint(METRO_URL, "METRO", latest)
     ]);
 
+    const okModes = new Set();
+    if (results[0].status === "fulfilled") okModes.add("TRAIN");
+    if (results[1].status === "fulfilled") okModes.add("METRO");
+
     for (const [key, incoming] of latest) {
-      const existing = vehicles.get(key);
-      if (existing) {
+      if (vehicles.has(key)) {
+        const existing = vehicles.get(key);
         existing.updatePosition(incoming.lat, incoming.lon, incoming.occ, incoming.lineName);
       } else {
         vehicles.set(key, incoming);
       }
     }
-    for (const key of [...vehicles.keys()]) {
-      if (!latest.has(key)) vehicles.delete(key);
+
+    // Remove vehicles that disappeared (only for feeds that loaded successfully)
+    for (const [key, t] of vehicles) {
+      if (okModes.has(t.mode) && !latest.has(key)) {
+        vehicles.delete(key);
+      }
     }
 
-    status = "Trains: " + trainCount + " | Metro: " + metroCount;
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) {
+      status = "Error: " + failed.reason.message;
+    } else {
+      status = "Trains: " + results[0].value + " | Metro: " + results[1].value;
+    }
   } catch (e) {
     status = "Error: " + e.message;
   } finally {
@@ -411,20 +477,23 @@ async function loadFeed() {
 }
 
 async function fetchOneEndpoint(endpointUrl, mode, outMap) {
-  const res = await fetch(PROXY_URL + endpointUrl, {
-    headers: { Authorization: "apikey " + API_KEY }
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status + " on " + mode);
-  const text = await res.text();
-  return parseDebugText(text, mode, outMap);
+  const resp = await fetch(endpointUrl);
+  if (!resp.ok) {
+    throw new Error("HTTP " + resp.status + " on " + mode);
+  }
+  const body = await resp.text();
+  return parseDebugText(body, mode, outMap);
 }
 
-function normalizeSydneyLineCode(rawCode) {
-  if (!rawCode) return "";
+function normalizeSydneyLineCode(rawCode, mode) {
+  if (rawCode == null) return "";
   let c = rawCode.trim().toUpperCase();
-  const u = c.indexOf("_");
-  if (u > 0) c = c.substring(0, u);
+  const underscoreIdx = c.indexOf("_");
+  if (underscoreIdx > 0) {
+    c = c.substring(0, underscoreIdx);
+  }
 
+  // Map WST (and related Western/Sydney line codes) to standard T-line codes
   if (c === "WST") return "T1";
   if (c === "NORTH" || c === "NS") return "T1";
   if (c === "INNER" || c === "IWL") return "T2";
@@ -434,19 +503,20 @@ function normalizeSydneyLineCode(rawCode) {
   if (c === "AIR" || c === "AP") return "T8";
   if (c === "NSN" || c === "NEWC") return "T9";
   if (c === "SMNW") return "M1";
+
   return c;
 }
 
 function formatLineLabel(rawRouteId, mode) {
-  if (rawRouteId && rawRouteId.trim().length > 0) {
-    return normalizeSydneyLineCode(rawRouteId);
+  if (rawRouteId != null && rawRouteId.trim().length > 0) {
+    return normalizeSydneyLineCode(rawRouteId, mode);
   }
   return mode === "METRO" ? "Sydney Metro" : "Sydney Trains";
 }
 
-function parseDebugText(txt, mode, outMap) {
+function parseDebugText(body, mode, outMap) {
   let count = 0;
-  const blocks = txt.split(/\bentity\s*\{/);
+  const blocks = body.split(/\bentity\s*\{/);
 
   const idPat = /id\s*:\s*"([^"]+)"/;
   const latPat = /latitude\s*:\s*(-?\d+\.\d+)/;
@@ -456,21 +526,23 @@ function parseDebugText(txt, mode, outMap) {
 
   for (let i = 1; i < blocks.length; i++) {
     const block = blocks[i];
-    const mLat = block.match(latPat);
-    const mLon = block.match(lonPat);
+    const mLat = latPat.exec(block);
+    const mLon = lonPat.exec(block);
+
     if (mLat && mLon) {
       const lat = parseFloat(mLat[1]);
       const lon = parseFloat(mLon[1]);
 
-      const mId = block.match(idPat);
+      const mId = idPat.exec(block);
       const rawId = mId ? mId[1] : mode + "_entity_" + i;
       const key = mode + "_" + rawId;
 
-      const mOcc = block.match(occPat);
+      const mOcc = occPat.exec(block);
       const occ = mOcc ? mOcc[1] : "UNKNOWN";
 
-      const mRoute = block.match(routePat);
-      const lineName = formatLineLabel(mRoute ? mRoute[1] : "", mode);
+      const mRoute = routePat.exec(block);
+      const rawRoute = mRoute ? mRoute[1] : "";
+      const lineName = formatLineLabel(rawRoute, mode);
 
       outMap.set(key, new TrainPoint(lat, lon, occ, mode, lineName));
       count++;
@@ -478,8 +550,6 @@ function parseDebugText(txt, mode, outMap) {
   }
   return count;
 }
-
-// ---------- Vehicle ----------
 
 class TrainPoint {
   constructor(lat, lon, occ, mode, lineName) {
@@ -493,8 +563,13 @@ class TrainPoint {
   }
 
   updatePosition(newLat, newLon, newOcc, newLineName) {
-    const dx = lonToX(newLon) - lonToX(this.lon);
-    const dy = latToY(newLat) - latToY(this.lat);
+    const oldX = lonToX(this.lon);
+    const oldY = latToY(this.lat);
+    const newX = lonToX(newLon);
+    const newY = latToY(newLat);
+
+    const dx = newX - oldX;
+    const dy = newY - oldY;
     const distPx = mag(dx, dy);
 
     if (distPx > 0.6 && distPx < 150) {
@@ -504,11 +579,29 @@ class TrainPoint {
     this.lat = newLat;
     this.lon = newLon;
     this.occ = newOcc;
-    if (newLineName && newLineName.length > 0) this.lineName = newLineName;
+    if (newLineName != null && newLineName.length > 0) {
+      this.lineName = newLineName;
+    }
   }
 
   updateHeading() {
     const diff = atan2(sin(this.targetHeading - this.heading), cos(this.targetHeading - this.heading));
     this.heading += diff * 0.15;
   }
+}
+
+// ---------- Touch input ----------
+// Returning false stops page scrolling and the browser's delayed "fake" mouse events.
+
+function touchStarted() {
+  usingTouch = true;
+  return false;
+}
+
+function touchMoved() {
+  return false;
+}
+
+function touchEnded() {
+  return false;
 }
