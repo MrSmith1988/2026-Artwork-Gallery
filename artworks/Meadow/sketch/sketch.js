@@ -1,6 +1,7 @@
 // Interactive Meadow & Nighttime Tiger Game - p5.js version
 // Drag the clouds over the sun for night, drag the deer off the screen to save it.
 // Press R (or tap the banner) to reset after the deer is caught.
+// Works with mouse and touch (one finger drags the deer or a cloud; tap the sun to glow).
 //
 // Everything is drawn on a fixed 800x600 stage which is scaled to fit the window.
 // Mouse / touch positions are converted into stage coordinates (mx, my).
@@ -76,12 +77,28 @@ function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
 }
 
+// True once a touch has been seen (then the mouse position is ignored)
+let usingTouch = false;
+
 function updateStage() {
   stageScale = min(width / W, height / H);
   stageX = (width - W * stageScale) / 2;
   stageY = (height - H * stageScale) / 2;
-  mx = (mouseX - stageX) / stageScale;
-  my = (mouseY - stageY) / stageScale;
+
+  // Pointer position in canvas pixels: first finger, or the mouse
+  let cxp, cyp;
+  if (touches.length > 0) {
+    cxp = touches[0].x;
+    cyp = touches[0].y;
+  } else if (usingTouch) {
+    cxp = -99999; // finger lifted: nothing is touching the flowers
+    cyp = -99999;
+  } else {
+    cxp = mouseX;
+    cyp = mouseY;
+  }
+  mx = (cxp - stageX) / stageScale;
+  my = (cyp - stageY) / stageScale;
 }
 
 function draw() {
@@ -399,20 +416,20 @@ function resetGame() {
   tigerX = -120;
 }
 
-function mousePressed() {
+function pressAt() {
   updateStage();
 
   // Tap the "caught" banner to reset (handy on touch screens)
   if (!deerAlive && my > 15 && my < 80 && abs(mx - W / 2) < 250) {
     resetGame();
-    return false;
+    return;
   }
 
   if (deerAlive && !deerSaved && dist(mx, my, deerX, deerY) < 40) {
     draggingDeer = true;
     dragOffsetX = deerX - mx;
     dragOffsetY = deerY - my;
-    return false;
+    return;
   }
 
   for (let i = 1; i >= 0; i--) {
@@ -420,19 +437,49 @@ function mousePressed() {
       draggedCloud = i;
       dragOffsetX = cloudX[i] - mx;
       dragOffsetY = cloudY[i] - my;
-      return false;
+      return;
     }
   }
 
   if (dist(mx, my, sunX, sunY) < sunRadius + 15) {
     rayGlow = min(140, rayGlow + 45);
   }
+}
+
+function releaseAll() {
+  draggedCloud = -1;
+  draggingDeer = false;
+}
+
+// Mouse (desktop)
+function mousePressed() {
+  if (usingTouch) return false;
+  pressAt();
   return false;
 }
 
 function mouseReleased() {
-  draggedCloud = -1;
-  draggingDeer = false;
+  if (usingTouch) return false;
+  releaseAll();
+  return false;
+}
+
+// Touch (phones / tablets). Returning false stops page scrolling and
+// the browser's delayed "fake" mouse events.
+function touchStarted() {
+  usingTouch = true;
+  // ignore extra fingers while something is already being dragged
+  if (draggingDeer || draggedCloud >= 0) return false;
+  pressAt();
+  return false;
+}
+
+function touchMoved() {
+  return false;
+}
+
+function touchEnded() {
+  if (touches.length === 0) releaseAll();
   return false;
 }
 
