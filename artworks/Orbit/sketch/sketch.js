@@ -1,183 +1,126 @@
+let fadeAmount = 10;
+let orbiters = [];
 
-// Colour Click - click/tap the ball that matches the colour in the top bar!
+let maxOrbiters = 5;
+let palette;
 
-const colours = [
-  '#FF4D4D',
-  '#4DA6FF',
-  '#4DFF88',
-  '#FFD24D'
-];
-
-let x = [];
-let y = [];
-let vx = [];
-let vy = [];
-
-let target;
-let score = 0;
-let lives = 3;
-
-let r;
-let headerHeight;
+let scaleFactor;
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
-  textAlign(CENTER, CENTER);
-  noStroke();
 
-  calculateSizes();
-  newRound();
+  palette = [
+    color(255, 100, 100),
+    color(100, 255, 100),
+    color(100, 100, 255),
+    color(255, 255, 100),
+    color(255, 100, 255)
+  ];
+
+  background(0);
+
+  orbiters.push(
+    new Orbiter(width / 2, height / 2, min(width, height) * 0.25, 0.02, 0)
+  );
 }
 
-function calculateSizes() {
-  // Adapt ball size and header to screen dimensions
-  r = constrain(min(width, height) * 0.05, 15, 40);
-  headerHeight = max(50, height * 0.07);
+function draw() {
+  // Fade previous frame
+  noStroke();
+  fill(0, fadeAmount);
+  rect(0, 0, width, height);
+
+  // Update all orbiters
+  for (let o of orbiters) {
+    o.update();
+  }
+
+  // Display all orbiters
+  for (let o of orbiters) {
+    o.display();
+  }
+}
+
+class Orbiter {
+  constructor(px, py, radius, speed, colorIndex) {
+    this.px = px;
+    this.py = py;
+    this.radius = radius;
+    this.speed = speed;
+    this.angle = 0;
+    this.canSplit = true;
+
+    this.colorIndex = colorIndex;
+    this.children = [];
+  }
+
+  update() {
+    this.angle += this.speed;
+
+    // Completed one revolution
+    if (this.angle >= TWO_PI) {
+      this.angle -= TWO_PI;
+
+      // Only split if allowed and below maximum
+      if (this.canSplit && orbiters.length < maxOrbiters) {
+        let childRadius = this.radius * 0.5;
+        let childSpeed = this.speed * 1.5;
+
+        // Cycle colour index for child
+        let childColor = (this.colorIndex + 1) % palette.length;
+
+        let child = new Orbiter(
+          this.getX(),
+          this.getY(),
+          childRadius,
+          childSpeed,
+          childColor
+        );
+
+        this.children.push(child);
+        orbiters.push(child);
+
+        this.canSplit = false;
+      }
+    } else {
+      this.canSplit = true;
+    }
+
+    // Update children positions
+    for (let c of this.children) {
+      c.px = this.getX();
+      c.py = this.getY();
+    }
+  }
+
+  getX() {
+    return this.px + cos(this.angle) * this.radius;
+  }
+
+  getY() {
+    return this.py + sin(this.angle) * this.radius;
+  }
+
+  display() {
+    fill(palette[this.colorIndex]);
+    noStroke();
+
+    let dotSize = 12 * scaleFactor;
+    ellipse(this.getX(), this.getY(), dotSize, dotSize);
+  }
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
-  calculateSizes();
 
-  // Keep existing balls within the resized canvas
-  for (let i = 0; i < 4; i++) {
-    x[i] = constrain(x[i], r, width - r);
-    y[i] = constrain(y[i], headerHeight + r, height - r);
-  }
-}
+  background(0);
 
-function newRound() {
-  let speed = 2 + score * 0.3;
+  scaleFactor = min(width / 600, height / 600);
 
-  for (let i = 0; i < 4; i++) {
-    x[i] = random(r, max(r + 1, width - r));
-    y[i] = random(
-      headerHeight + r,
-      max(headerHeight + r + 1, height - r)
-    );
-
-    vx[i] = random(-speed, speed);
-    vy[i] = random(-speed, speed);
-
-    // Prevent a ball from remaining completely stationary
-    if (abs(vx[i]) < 0.5) vx[i] = 0.5;
-    if (abs(vy[i]) < 0.5) vy[i] = 0.5;
-  }
-
-  target = floor(random(4));
-}
-
-function draw() {
-  background(30);
-  noStroke();
-
-  // Target colour bar
-  fill(colours[target]);
-  rect(0, 0, width, headerHeight);
-
-  fill(0);
-  textSize(constrain(width * 0.016, 13, 20));
-
-  text(
-    "Tap this colour!   Score: " + score + "   Lives: " + lives,
-    width / 2,
-    headerHeight / 2
-  );
-
-  // Game over screen
-  if (lives <= 0) {
-    fill(255);
-
-    textSize(constrain(width * 0.04, 25, 40));
-    text("GAME OVER", width / 2, height / 2);
-
-    textSize(constrain(width * 0.018, 14, 18));
-    text(
-      "Tap anywhere or press a key to restart",
-      width / 2,
-      height / 2 + 40
-    );
-
-    return;
-  }
-
-  // Move, bounce and draw balls
-  for (let i = 0; i < 4; i++) {
-
-    x[i] += vx[i];
-    y[i] += vy[i];
-
-    // Horizontal bouncing
-    if (x[i] < r) {
-      x[i] = r;
-      vx[i] = abs(vx[i]);
-    }
-
-    if (x[i] > width - r) {
-      x[i] = width - r;
-      vx[i] = -abs(vx[i]);
-    }
-
-    // Vertical bouncing
-    if (y[i] < headerHeight + r) {
-      y[i] = headerHeight + r;
-      vy[i] = abs(vy[i]);
-    }
-
-    if (y[i] > height - r) {
-      y[i] = height - r;
-      vy[i] = -abs(vy[i]);
-    }
-
-    // Draw ball
-    fill(colours[i]);
-    ellipse(x[i], y[i], r * 2, r * 2);
-  }
-}
-
-// Shared input handling for mouse and touch
-function handleInput(px, py) {
-
-  if (lives <= 0) {
-    score = 0;
-    lives = 3;
-    newRound();
-    return;
-  }
-
-  for (let i = 0; i < 4; i++) {
-
-    if (dist(px, py, x[i], y[i]) < r) {
-
-      if (i === target) {
-        score++;
-      } else {
-        lives--;
-      }
-
-      newRound();
-      return;
-    }
-  }
-}
-
-function mousePressed() {
-  handleInput(mouseX, mouseY);
-  return false;
-}
-
-function touchStarted() {
-  if (touches.length > 0) {
-    handleInput(touches[0].x, touches[0].y);
-  }
-
-  return false;
-}
-
-function keyPressed() {
-  if (lives <= 0) {
-    score = 0;
-    lives = 3;
-    newRound();
+  // Keep the original orbiters centred
+  if (orbiters.length > 0) {
+    orbiters[0].px = width / 2;
+    orbiters[0].py = height / 2;
+    orbiters[0].radius = min(width, height) * 0.25;
   }
 }
