@@ -6,8 +6,13 @@ let palette;
 
 let scaleFactor;
 
+function updateScale() {
+  scaleFactor = min(width / 600, height / 600);
+}
+
 function setup() {
   createCanvas(windowWidth, windowHeight);
+  updateScale();   // <-- add this
 
   palette = [
     color(255, 100, 100),
@@ -112,10 +117,8 @@ class Orbiter {
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
-
   background(0);
-
-  scaleFactor = min(width / 600, height / 600);
+  updateScale();
 
   // Keep the original orbiters centred
   if (orbiters.length > 0) {
