@@ -52,11 +52,10 @@ function calculateLayout() {
   // On-screen mobile controls
   let buttonWidth = 105 * max(scaleFactor, 0.75);
   let buttonHeight = 36 * max(scaleFactor, 0.75);
-  };
 
   controls.clear = {
     x: width - buttonWidth - 15,
-    y: height - buttonHeight * 2 - 26,
+    y: height - buttonHeight - 18,
     w: buttonWidth,
     h: buttonHeight
   };
