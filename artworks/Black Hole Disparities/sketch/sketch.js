@@ -1,26 +1,45 @@
+// Binary Black Hole - Spacetime Funnel & Neon Accretion Vortex
+// p5.js WEBGL version (optimised)
+//
+// MOUSE:
+// Drag       = Rotate camera
+// Click      = Trigger energy burst
+// Scroll     = Zoom
+// 1, 2, 3    = Change colour palette
+// S          = Save screenshot
+//
+// TOUCH:
+// One finger drag = Rotate camera
+// Two finger pinch = Zoom
+// Tap = Trigger energy burst
+//
+// MOBILE BUTTONS:
+// BURST, PALETTE 1, 2, 3, SAVE
+//
+// PERFORMANCE NOTES:
+// - pixelDensity(1) avoids rendering at retina resolution.
+// - The funnel is a coarse grid: heights computed once per frame, a dark
+//   unstroked surface, and glowing grid lines drawn as line strips.
+// - Embers are NOT drawn through p5's WEBGL shape system (that was the
+//   per-ember overhead). They are projected by hand and drawn with the fast
+//   native 2D canvas onto a small overlay, which is composited additively.
 
- // Binary Black Hole - Spacetime Funnel & Neon Accretion Vortex
- // p5.js WEBGL version
- //
- // MOUSE:
- // Drag       = Rotate camera
- // Click      = Trigger energy burst
- // Scroll     = Zoom
- // 1, 2, 3    = Change colour palette
- // S          = Save screenshot
- //
- // TOUCH:
- // One finger drag = Rotate camera
- // Two finger pinch = Zoom
- // Tap = Trigger energy burst
- //
- // MOBILE BUTTONS:
- // BURST, PALETTE 1, 2, 3, SAVE
+// ------------------------------------
+// TUNING
+// ------------------------------------
 
-let cols = 68;
-let rows = 68;
+let cols = 48;
+let rows = 48;
+let scl = 1675 / (cols - 1);   // keeps the funnel the same overall size
 
-let scl = 25;
+const NUM_EMBERS = 650;
+const EMBER_STYLE_STEPS = 32;
+const EMBER_LAYER_SCALE = 0.5; // 0.5 = overlay at half resolution (faster)
+
+// ------------------------------------
+// STATE
+// ------------------------------------
+
 let t = 0;
 let burst = 0;
 
@@ -35,10 +54,9 @@ let dragged = false;
 let palette = 0;
 
 let embers = [];
+let zGrid = [];
 
-let numEmbers = 650;
-
-let scaleFactor;
+let scaleFactor = 1;
 
 let controls = {};
 
@@ -47,11 +65,23 @@ let touchStartY = 0;
 let initialPinchDistance = 0;
 let pinchZoom = false;
 
+// Ember overlay
+let emberLayer;
+let emberStyles = [];
+let proj = { x: 0, y: 0, d: 1, k: 1 };
+let hole = { x: 0, y: 0, d: 1, r: 0 };
+let cam = {
+  ca: 1, sa: 0, cp: 1, sp: 0,
+  ty: 0, tz: 0, eyeZ: 800
+};
+
 // ------------------------------------
 // SETUP
 // ------------------------------------
 
 function setup() {
+
+  pixelDensity(1);
 
   createCanvas(windowWidth, windowHeight, WEBGL);
 
@@ -59,7 +89,9 @@ function setup() {
 
   calculateLayout();
 
-  for (let i = 0; i < numEmbers; i++) {
+  buildEmberStyles();
+
+  for (let i = 0; i < NUM_EMBERS; i++) {
     embers.push(new Ember());
   }
 }
@@ -118,6 +150,8 @@ function calculateLayout() {
     w: buttonWidth,
     h: buttonHeight
   };
+
+  createEmberLayer();
 }
 
 // ------------------------------------
@@ -132,7 +166,7 @@ function draw() {
 
   background(getBgHue(), 85, 3);
 
-  // Camera positioning
+  // 3D scene
   push();
 
   translate(
@@ -147,7 +181,6 @@ function draw() {
 
   scale(scaleFactor);
 
-  // Render scene
   renderSpacetimeFunnel();
 
   renderBlackHoleAndLensing();
@@ -158,14 +191,12 @@ function draw() {
 
   renderFlameSpirals();
 
-  for (let e of embers) {
-    e.update();
-    e.render();
-  }
-
   blendMode(BLEND);
 
   pop();
+
+  // Embers (2D overlay, composited additively)
+  renderEmbers();
 
   // Screen-space controls
   drawControls();
@@ -175,13 +206,79 @@ function draw() {
 // SPACETIME FUNNEL
 // ------------------------------------
 
+function wellHeight(wx, wy) {
+
+  let r = sqrt(wx * wx + wy * wy);
+
+  let ang = atan2(wy, wx);
+
+  return (
+    -(450 + burst * 160) /
+    (1 + pow(r / 150, 2)) +
+
+    sin(r * 0.045 - t * 4 + ang * 3) *
+    (14 + burst * 35) *
+    exp(-r * 0.002)
+  );
+}
+
+function gridVertex(x, y, half) {
+
+  let z = zGrid[y * cols + x];
+
+  let wx = x * scl - half;
+  let wy = y * scl - half;
+
+  let r = sqrt(wx * wx + wy * wy);
+
+  let heat = constrain(
+    map(z, -400, -25, 1, 0),
+    0,
+    1
+  );
+
+  let fade = constrain(
+    map(r, 850, 170, 0, 85),
+    0,
+    85
+  );
+
+  stroke(
+    lerp(
+      getOuterHue(),
+      getHotHue(),
+      pow(heat, 1.5)
+    ),
+    92,
+    map(heat, 0, 1, 40, 100),
+    fade
+  );
+
+  vertex(x * scl, y * scl, z);
+}
+
 function renderSpacetimeFunnel() {
 
   let half = (cols - 1) * scl * 0.5;
 
+  // Heights, once per frame
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      zGrid[y * cols + x] = wellHeight(
+        x * scl - half,
+        y * scl - half
+      );
+    }
+  }
+
   push();
 
   translate(-half, -half, 0);
+
+  // Dark surface, no stroke
+  noStroke();
+
+  fill(getBgHue(), 90, 3, 96);
 
   for (let y = 0; y < rows - 1; y++) {
 
@@ -189,60 +286,36 @@ function renderSpacetimeFunnel() {
 
     for (let x = 0; x < cols; x++) {
 
-      for (let rowOff = 0; rowOff <= 1; rowOff++) {
+      vertex(x * scl, y * scl, zGrid[y * cols + x]);
 
-        let wx = x * scl - half;
+      vertex(x * scl, (y + 1) * scl, zGrid[(y + 1) * cols + x]);
+    }
 
-        let wy = (y + rowOff) * scl - half;
+    endShape();
+  }
 
-        let r = sqrt(wx * wx + wy * wy);
+  // Glowing grid lines
+  noFill();
 
-        let ang = atan2(wy, wx);
+  strokeWeight(1);
 
-        // Gravitational well
-        let z =
-          -(450 + burst * 160) /
-          (1 + pow(r / 150, 2)) +
+  for (let y = 0; y < rows; y++) {
 
-          sin(r * 0.045 - t * 4 + ang * 3) *
-          (14 + burst * 35) *
-          exp(-r * 0.002);
+    beginShape();
 
-        let heat = constrain(
-          map(z, -400, -25, 1, 0),
-          0,
-          1
-        );
+    for (let x = 0; x < cols; x++) {
+      gridVertex(x, y, half);
+    }
 
-        let fade = constrain(
-          map(r, 850, 170, 0, 85),
-          0,
-          85
-        );
+    endShape();
+  }
 
-        fill(getBgHue(), 90, 3, 96);
+  for (let x = 0; x < cols; x++) {
 
-        stroke(
-          lerp(
-            getOuterHue(),
-            getHotHue(),
-            pow(heat, 1.5)
-          ),
-          92,
-          map(heat, 0, 1, 40, 100),
-          fade
-        );
+    beginShape();
 
-        strokeWeight(
-          map(heat, 0, 1, 0.65, 1.5)
-        );
-
-        vertex(
-          x * scl,
-          (y + rowOff) * scl,
-          z
-        );
-      }
+    for (let y = 0; y < rows; y++) {
+      gridVertex(x, y, half);
     }
 
     endShape();
@@ -255,23 +328,25 @@ function renderSpacetimeFunnel() {
 // BLACK HOLE AND GRAVITATIONAL LENSING
 // ------------------------------------
 
+function coreRadius() {
+
+  return 74 + sin(t * 5) * 2.5 + burst * 14;
+}
+
 function renderBlackHoleAndLensing() {
 
   push();
 
   translate(0, 0, -100);
 
-  let rCore =
-    74 +
-    sin(t * 5) * 2.5 +
-    burst * 14;
+  let rCore = coreRadius();
 
   // Event horizon
   noStroke();
 
   fill(0, 0, 0, 100);
 
-  sphere(rCore, 32, 24); 
+  sphere(rCore, 32, 24);
 
   // Photon rings and gravitational lensing halo
   blendMode(ADD);
@@ -476,8 +551,172 @@ function renderFlameSpirals() {
 }
 
 // ------------------------------------
-// EMBER CLASS
+// EMBERS (fast 2D overlay)
 // ------------------------------------
+
+function createEmberLayer() {
+
+  if (emberLayer) {
+    emberLayer.remove();
+  }
+
+  emberLayer = createGraphics(
+    max(1, ceil(width * EMBER_LAYER_SCALE)),
+    max(1, ceil(height * EMBER_LAYER_SCALE))
+  );
+
+  emberLayer.pixelDensity(1);
+}
+
+function hsbToRgb(h, s, v) {
+
+  s /= 100;
+  v /= 100;
+
+  h = ((h % 360) + 360) % 360;
+
+  let c = v * s;
+  let x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  let m = v - c;
+
+  let r, g, b;
+
+  if (h < 60)       { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else              { r = c; g = 0; b = x; }
+
+  return [
+    Math.round((r + m) * 255),
+    Math.round((g + m) * 255),
+    Math.round((b + m) * 255)
+  ];
+}
+
+// Precomputed colour strings: ember colour depends only on radius + palette
+function buildEmberStyles() {
+
+  emberStyles = [];
+
+  for (let i = 0; i < EMBER_STYLE_STEPS; i++) {
+
+    let f = i / (EMBER_STYLE_STEPS - 1);
+
+    let rgb = hsbToRgb(
+      lerp(getHotHue(), getOuterHue(), f),
+      88,
+      100
+    );
+
+    let a = Math.sin(f * Math.PI) * 0.85;
+
+    emberStyles.push(
+      "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + a.toFixed(3) + ")"
+    );
+  }
+}
+
+// Mirrors the transform used in draw():
+// translate -> rotateX -> rotateZ -> scale, then p5's default camera.
+function updateCam() {
+
+  let a = camYaw + t * 0.12;
+
+  cam.ca = Math.cos(a);
+  cam.sa = Math.sin(a);
+
+  cam.cp = Math.cos(camPitch);
+  cam.sp = Math.sin(camPitch);
+
+  cam.ty = height * 0.02;
+  cam.tz = camZoom * scaleFactor;
+
+  cam.eyeZ = (height / 2) / Math.tan(Math.PI / 6);
+}
+
+function project(x, y, z) {
+
+  x *= scaleFactor;
+  y *= scaleFactor;
+  z *= scaleFactor;
+
+  let x1 = x * cam.ca - y * cam.sa;
+  let y1 = x * cam.sa + y * cam.ca;
+
+  let y2 = y1 * cam.cp - z * cam.sp + cam.ty;
+  let z2 = y1 * cam.sp + z * cam.cp + cam.tz;
+
+  let d = cam.eyeZ - z2;
+
+  let k = cam.eyeZ / max(d, 0.001);
+
+  proj.x = width / 2 + x1 * k;
+  proj.y = height / 2 + y2 * k;
+  proj.d = d;
+  proj.k = k;
+}
+
+function renderEmbers() {
+
+  updateCam();
+
+  // Where the event horizon sits on screen (embers behind it are hidden)
+  project(0, 0, -100);
+
+  hole.x = proj.x;
+  hole.y = proj.y;
+  hole.d = proj.d;
+  hole.r = coreRadius() * scaleFactor * proj.k;
+
+  let ctx = emberLayer.drawingContext;
+
+  let w = ctx.canvas.width;
+  let h = ctx.canvas.height;
+
+  // Opaque black background so additive blending is exact
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.setTransform(
+    EMBER_LAYER_SCALE, 0, 0, EMBER_LAYER_SCALE, 0, 0
+  );
+  ctx.globalCompositeOperation = "lighter";
+
+  for (let e of embers) {
+    e.update();
+    e.render(ctx);
+  }
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Composite the overlay over the 3D scene
+  let gl = drawingContext;
+
+  push();
+
+  resetMatrix();
+
+  translate(-width / 2, -height / 2);
+
+  gl.disable(gl.DEPTH_TEST);
+
+  blendMode(ADD);
+
+  noStroke();
+
+  image(emberLayer, 0, 0, width, height);
+
+  blendMode(BLEND);
+
+  gl.enable(gl.DEPTH_TEST);
+
+  pop();
+}
 
 class Ember {
 
@@ -516,39 +755,55 @@ class Ember {
     }
   }
 
-  render() {
+  render(ctx) {
 
-    let f = constrain(
-      map(this.r, 80, 480, 0, 1),
-      0,
-      1
-    );
+    let f = (this.r - 80) / 400;
+
+    if (f <= 0 || f >= 1) return;
 
     let wellZ =
       -(450 + burst * 160) /
-      (1 + pow(this.r / 150, 2));
+      (1 + (this.r / 150) * (this.r / 150));
 
     let z =
       wellZ +
       22 +
       this.zOff +
-      sin(this.ang * 3 + t * 4) *
+      Math.sin(this.ang * 3 + t * 4) *
       (10 + burst * 26);
 
-    stroke(
-      lerp(getHotHue(), getOuterHue(), f),
-      88,
-      100,
-      sin(f * PI) * 85
-    );
-
-    strokeWeight(this.sz + burst * 1.5);
-
-    point(
-      cos(this.ang) * this.r,
-      sin(this.ang) * this.r,
+    project(
+      Math.cos(this.ang) * this.r,
+      Math.sin(this.ang) * this.r,
       z
     );
+
+    // Behind the camera
+    if (proj.d < 10) return;
+
+    // Hidden behind the event horizon
+    if (proj.d > hole.d) {
+
+      let dx = proj.x - hole.x;
+      let dy = proj.y - hole.y;
+
+      if (dx * dx + dy * dy < hole.r * hole.r) return;
+    }
+
+    ctx.fillStyle =
+      emberStyles[Math.floor(f * (EMBER_STYLE_STEPS - 1))];
+
+    ctx.beginPath();
+
+    ctx.arc(
+      proj.x,
+      proj.y,
+      (this.sz + burst * 1.5) * 0.5,
+      0,
+      Math.PI * 2
+    );
+
+    ctx.fill();
   }
 }
 
@@ -583,6 +838,8 @@ function getBgHue() {
 function setPalette(value) {
 
   palette = value;
+
+  buildEmberStyles();
 }
 
 // ------------------------------------
@@ -653,6 +910,10 @@ function drawControls() {
 
   translate(-width / 2, -height / 2);
 
+  let gl = drawingContext;
+
+  gl.disable(gl.DEPTH_TEST);
+
   blendMode(BLEND);
 
   drawButton(controls.burst, "BURST", 15);
@@ -683,6 +944,8 @@ function drawControls() {
     12,
     20
   );
+
+  gl.enable(gl.DEPTH_TEST);
 
   pop();
 }
@@ -893,7 +1156,7 @@ function keyPressed() {
 
   if (key >= '1' && key <= '3') {
 
-    palette = int(key) - 1;
+    setPalette(int(key) - 1);
 
   } else if (key === 's' || key === 'S') {
 
