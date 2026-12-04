@@ -271,9 +271,7 @@ function renderBlackHoleAndLensing() {
 
   fill(0, 0, 0, 100);
 
-  sphereDetail(32);
-
-  sphere(rCore);
+  sphere(rCore, 32, 24); 
 
   // Photon rings and gravitational lensing halo
   blendMode(ADD);
