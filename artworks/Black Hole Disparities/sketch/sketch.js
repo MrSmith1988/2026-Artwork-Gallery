@@ -56,6 +56,8 @@ let palette = 0;
 let embers = [];
 let zGrid = [];
 
+let uiLayer;
+
 let scaleFactor = 1;
 
 let controls = {};
@@ -152,6 +154,7 @@ function calculateLayout() {
   };
 
   createEmberLayer();
+  createUILayer();
 }
 
 // ------------------------------------
@@ -900,81 +903,79 @@ function checkButton(px, py, btn) {
 // SCREEN SPACE BUTTONS
 // ------------------------------------
 
+function createUILayer() {
+
+  if (uiLayer) {
+    uiLayer.remove();
+  }
+
+  uiLayer = createGraphics(width, height);
+
+  // Sharper text on high-DPI screens, capped at 2x
+  uiLayer.pixelDensity(min(2, window.devicePixelRatio || 1));
+
+  uiLayer.colorMode(HSB, 360, 100, 100, 100);
+
+  drawUI(uiLayer);
+}
+
+function drawUI(g) {
+
+  g.clear();
+
+  drawButton(g, controls.burst, "BURST", 15);
+  drawButton(g, controls.palette1, "GOLD", 46);
+  drawButton(g, controls.palette2, "QUASAR", 210);
+  drawButton(g, controls.palette3, "SOLAR", 355);
+  drawButton(g, controls.save, "SAVE", 280);
+
+  // Instructions
+  g.fill(0, 0, 100, 75);
+  g.noStroke();
+  g.textAlign(LEFT, CENTER);
+  g.textSize(constrain(width * 0.012, 9, 12));
+
+  let instructions = width < 600
+    ? "DRAG TO ROTATE  |  PINCH TO ZOOM  |  TAP TO BURST"
+    : "DRAG: Rotate  |  SCROLL: Zoom  |  CLICK: Energy Burst  |  1-3: Palette  |  S: Save";
+
+  g.text(instructions, 12, 20);
+}
+
+function drawButton(g, btn, label, hue) {
+
+  g.fill(hue, 75, 60, 85);
+  g.noStroke();
+  g.rect(btn.x, btn.y, btn.w, btn.h, 7);
+
+  g.fill(0, 0, 100);
+  g.textAlign(CENTER, CENTER);
+  g.textSize(11);
+  g.text(label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+}
+
+// Per-frame: just composite the pre-rendered layer
 function drawControls() {
 
-  // WEBGL uses a centred origin.
-  // Switch to screen coordinates for the buttons.
+  let gl = drawingContext;
+
   push();
 
   resetMatrix();
 
   translate(-width / 2, -height / 2);
 
-  let gl = drawingContext;
-
   gl.disable(gl.DEPTH_TEST);
 
   blendMode(BLEND);
 
-  drawButton(controls.burst, "BURST", 15);
-
-  drawButton(controls.palette1, "GOLD", 46);
-
-  drawButton(controls.palette2, "QUASAR", 210);
-
-  drawButton(controls.palette3, "SOLAR", 355);
-
-  drawButton(controls.save, "SAVE", 280);
-
-  // Instructions
-  fill(0, 0, 100, 75);
-
   noStroke();
 
-  textAlign(LEFT, CENTER);
-
-  textSize(constrain(width * 0.012, 9, 12));
-
-  let instructions = width < 600
-    ? "DRAG TO ROTATE  |  PINCH TO ZOOM  |  TAP TO BURST"
-    : "DRAG: Rotate  |  SCROLL: Zoom  |  CLICK: Energy Burst  |  1-3: Palette  |  S: Save";
-
-  text(
-    instructions,
-    12,
-    20
-  );
+  image(uiLayer, 0, 0, width, height);
 
   gl.enable(gl.DEPTH_TEST);
 
   pop();
-}
-
-function drawButton(btn, label, hue) {
-
-  fill(hue, 75, 60, 85);
-
-  noStroke();
-
-  rect(
-    btn.x,
-    btn.y,
-    btn.w,
-    btn.h,
-    7
-  );
-
-  fill(0, 0, 100);
-
-  textAlign(CENTER, CENTER);
-
-  textSize(11);
-
-  text(
-    label,
-    btn.x + btn.w / 2,
-    btn.y + btn.h / 2
-  );
 }
 
 // ------------------------------------
