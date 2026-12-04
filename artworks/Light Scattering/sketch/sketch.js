@@ -52,12 +52,6 @@ function calculateLayout() {
   // On-screen mobile controls
   let buttonWidth = 105 * max(scaleFactor, 0.75);
   let buttonHeight = 36 * max(scaleFactor, 0.75);
-
-  controls.add = {
-    x: width - buttonWidth - 15,
-    y: height - buttonHeight - 18,
-    w: buttonWidth,
-    h: buttonHeight
   };
 
   controls.clear = {
@@ -424,26 +418,7 @@ function drawControls() {
 
   textSize(12 * max(scaleFactor, 0.8));
 
-  // Add hole button
-  fill(285, 55, 65, 85);
-
-  rect(
-    controls.add.x,
-    controls.add.y,
-    controls.add.w,
-    controls.add.h,
-    8
-  );
-
-  fill(0, 0, 100);
-
-  text(
-    "ADD HOLE",
-    controls.add.x + controls.add.w / 2,
-    controls.add.y + controls.add.h / 2
-  );
-
-  // Clear button
+  // Clear holes button
   fill(0, 65, 65, 85);
 
   rect(
@@ -470,7 +445,7 @@ function drawControls() {
   textAlign(LEFT, CENTER);
 
   text(
-    "MOVE TO AIM  |  TAP TO RESTART",
+    "MOVE TO AIM  |  CLICK TO ADD BLACK HOLE",
     15,
     height - 22
   );
@@ -536,17 +511,13 @@ function mousePressed() {
   pointerX = mouseX;
   pointerY = mouseY;
 
-  if (checkButton(mouseX, mouseY, controls.add)) {
-
-    addBlackHole(pointerX, pointerY);
-
-  } else if (checkButton(mouseX, mouseY, controls.clear)) {
+  if (checkButton(mouseX, mouseY, controls.clear)) {
 
     clearHoles();
 
   } else {
 
-    restartBeam();
+    addBlackHole(mouseX, mouseY);
   }
 
   return false;
@@ -574,17 +545,13 @@ function touchStarted() {
     pointerX = touches[0].x;
     pointerY = touches[0].y;
 
-    if (checkButton(pointerX, pointerY, controls.add)) {
-
-      addBlackHole(pointerX, pointerY);
-
-    } else if (checkButton(pointerX, pointerY, controls.clear)) {
+    if (checkButton(pointerX, pointerY, controls.clear)) {
 
       clearHoles();
 
     } else {
 
-      restartBeam();
+      addBlackHole(pointerX, pointerY);
     }
   }
 
