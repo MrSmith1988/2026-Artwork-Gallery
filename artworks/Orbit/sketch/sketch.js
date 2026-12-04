@@ -29,6 +29,19 @@ function setup() {
   );
 }
 
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  background(0);
+  updateScale();
+
+  // Keep the original orbiters centred
+  if (orbiters.length > 0) {
+    orbiters[0].px = width / 2;
+    orbiters[0].py = height / 2;
+    orbiters[0].radius = min(width, height) * 0.25;
+  }
+}
+
 function draw() {
   // Fade previous frame
   noStroke();
@@ -112,18 +125,5 @@ class Orbiter {
 
     let dotSize = 12 * scaleFactor;
     ellipse(this.getX(), this.getY(), dotSize, dotSize);
-  }
-}
-
-function windowResized() {
-  resizeCanvas(windowWidth, windowHeight);
-  background(0);
-  updateScale();
-
-  // Keep the original orbiters centred
-  if (orbiters.length > 0) {
-    orbiters[0].px = width / 2;
-    orbiters[0].py = height / 2;
-    orbiters[0].radius = min(width, height) * 0.25;
   }
 }
