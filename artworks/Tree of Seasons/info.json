@@ -1,0 +1,4 @@
+{
+  "title": "Tree of Seasons",
+  "description": "A calm digital artwork: one paper-cut tree living through five years,\n\neach year a 48-second loop of spring, summer, autumn and winter.\n\nEverything runs from one master clock T (ms) that this sketch advances\n\nitself, so pause, speed and scrubbing all work.\n\nThe controls live behind one small round button at the bottom right.\n\nHover or click it to open the panel.\n\nKeys: space = pause, R = restart, F = speed, 1-4 = season,\n\nH = hide all UI, Esc = collapse panel, S = save PNG."
+}
