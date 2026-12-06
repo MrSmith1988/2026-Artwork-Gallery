@@ -326,6 +326,7 @@ index = f"""<!DOCTYPE html>
   <div class="grid">{grid}</div>
 </main>
 <footer>{esc(SITE_TITLE)}</footer>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "e8d4f5b9521847fea87f64c199f8fdfd"}'></script><!-- End Cloudflare Web Analytics -->
 </body></html>"""
 (OUT / "index.html").write_text(index, encoding="utf-8")
 print(f"Built {total} artworks")
