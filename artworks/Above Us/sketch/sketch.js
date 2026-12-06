@@ -97,7 +97,20 @@ function setup() {
   document.body.style.overflow = 'hidden';
   document.body.style.touchAction = 'none';
   const c = document.querySelector('canvas');
-  if (c) { c.style.display = 'block'; c.style.touchAction = 'none'; }
+  if (c) {
+    c.style.display = 'block';
+    c.style.touchAction = 'none';
+    c.setAttribute('tabindex', '0');
+    c.focus();
+  }
+
+  // Prevent arrow keys and spacebar from scrolling the webpage
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
   initGame();
 }
 
@@ -341,7 +354,7 @@ function triggerJumpWithBlock() {
   if (inWhirlpool) return;
   player.jump();
   const x = constrain(player.x - BLOCK_W / 2, 10, GW - BLOCK_W - 10);
-  const y = player.y + player.h / 2 + 12;
+  const y = constrain(player.y + player.h / 2 + 6, 10, GH - BLOCK_H - 10);
   blocks.push(new Block(x, y, BLOCK_W, BLOCK_H));
 }
 
@@ -965,6 +978,7 @@ class Block {
     strokeWeight(1.5);
     noFill();
     rect(0, 0, this.w - 4, this.h - 4, 4);
+    rectMode(CORNER);
     pop();
   }
 
