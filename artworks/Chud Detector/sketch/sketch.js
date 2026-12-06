@@ -1,121 +1,87 @@
-// "silence doesn't save you" - p5.js version
-// No p5.sound needed: the mic is read with the browser's Web Audio API.
-// Click / tap / press a key once to enable the microphone (browsers require a user gesture).
-// The microphone only works on https:// or http://localhost (not file://).
+// Chud Detector - p5.js (responsive + touch/mouse)
+// Drawn in a virtual 640x700 space that scales to fit any screen.
 
-// Logical "stage" size. Everything is drawn in these coordinates
-// and scaled to fit the window, so it works on any screen size.
-const W = 760;
-const H = 520;
+const VW = 640;
+const VH = 700;
 
-// Tweak this if the mic feels too quiet or too sensitive
-const SENSITIVITY = 1.0;
+let cam;
+let capturedPhoto = null;
 
-let audioCtx, analyser, timeData, freqData;
-let level = 0;
-const bands = 32;
-let spectrum = [];
-let micStarted = false;
-let micError = false;
+let loading = true;
+let scanning = false;
+let finished = false;
 
-const numCams = 14;
-let cx = [], cy = [], overload = [];
+let percent = 0;
+let finalPercent = 0;
 
-const numNpcs = 18;
-let npcX = [], npcDir = [], npcAwake = [];
+let loadingStart;
+let startTime;
+const duration = 3000;
 
-let px = 380, py = 390;
-let suppression = 50;
+let sc = 1, ox = 0, oy = 0;
+let lastTouchTime = -10000;
+let camError = false;
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
-  noSmooth();
-  textFont("Courier");
-  textSize(12);
+  loadingStart = millis();
 
-  for (let i = 0; i < numCams; i++) {
-    cx[i] = 65 + (i % 7) * 105;
-    cy[i] = i < 7 ? 145 : 295;
-    overload[i] = 0;
+  try {
+    cam = createCapture({ video: { facingMode: "user" }, audio: false }, () => {});
+    cam.elt.setAttribute("playsinline", "");
+    cam.hide();
+  } catch (e) {
+    camError = true;
   }
-  for (let i = 0; i < numNpcs; i++) {
-    npcX[i] = random(W);
-    npcDir[i] = random(1) < 0.5 ? 0.9 : -0.9;
-    npcAwake[i] = 0;
-  }
+
+  textAlign(CENTER, CENTER);
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
 }
 
-function startMic() {
-  if (micStarted) return;
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      micError = true;
-      return;
-    }
-    audioCtx = new AC();
-    audioCtx.resume();
-    navigator.mediaDevices.getUserMedia({ audio: true })
-      .then((stream) => {
-        const src = audioCtx.createMediaStreamSource(stream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 2048;
-        analyser.smoothingTimeConstant = 0.8;
-        src.connect(analyser);
-        timeData = new Uint8Array(analyser.fftSize);
-        freqData = new Uint8Array(analyser.frequencyBinCount);
-        micStarted = true;
-      })
-      .catch(() => { micError = true; });
-  } catch (e) {
-    micError = true;
-  }
+function camReady() {
+  return cam && cam.width > 0 && cam.height > 0;
 }
 
-function readAudio() {
-  // Volume (RMS of the waveform)
-  analyser.getByteTimeDomainData(timeData);
-  let sum = 0;
-  for (let i = 0; i < timeData.length; i++) {
-    const v = (timeData[i] - 128) / 128;
-    sum += v * v;
+// Draw an image/video cropped to fill the box (like CSS object-fit: cover)
+function drawCover(img, x, y, w, h) {
+  const iw = img.width, ih = img.height;
+  if (!iw || !ih) return;
+  const boxRatio = w / h;
+  const imgRatio = iw / ih;
+  let sw, sh, sx, sy;
+  if (imgRatio > boxRatio) {
+    sh = ih;
+    sw = ih * boxRatio;
+    sx = (iw - sw) / 2;
+    sy = 0;
+  } else {
+    sw = iw;
+    sh = iw / boxRatio;
+    sx = 0;
+    sy = (ih - sh) / 2;
   }
-  const rms = Math.sqrt(sum / timeData.length);
-  level = lerp(level, rms, 0.5);
-
-  // 32 log-spaced bands from the spectrum
-  analyser.getByteFrequencyData(freqData);
-  const out = [];
-  for (let b = 0; b < bands; b++) {
-    const lo = Math.floor(Math.pow(256, b / bands));
-    const hi = max(lo + 1, Math.floor(Math.pow(256, (b + 1) / bands)));
-    let t = 0;
-    for (let k = lo; k < hi; k++) t += freqData[k];
-    out.push(t / (hi - lo));
-  }
-  return out;
+  image(img, x, y, w, h, sx, sy, sw, sh);
 }
-
-function mousePressed() { startMic(); }
-function touchStarted() { startMic(); return false; }
-function keyPressed() { startMic(); }
 
 function draw() {
-  // Fill the whole window, then fit the stage inside it
-  background(8, 10, 16);
-  const s = min(width / W, height / H);
-  push();
-  translate((width - W * s) / 2, (height - H * s) / 2);
-  scale(s);
+  background(15);
 
-  // Clip to the stage so nothing spills into the letterbox bars
+  // Fit virtual canvas into window
+  sc = min(width / VW, height / VH);
+  ox = (width - VW * sc) / 2;
+  oy = (height - VH * sc) / 2;
+
+  push();
+  translate(ox, oy);
+  scale(sc);
+
+  // Clip to virtual area so camera video doesn't spill out
   drawingContext.save();
   drawingContext.beginPath();
-  drawingContext.rect(0, 0, W, H);
+  drawingContext.rect(0, 0, VW, VH);
   drawingContext.clip();
 
   drawScene();
@@ -125,147 +91,163 @@ function draw() {
 }
 
 function drawScene() {
-  background(14, 17, 28);
+  textAlign(CENTER, CENTER);
   noStroke();
 
-  let vol = 0;
-  if (micStarted) {
-    spectrum = readAudio();
-    vol = level * SENSITIVITY;
-  } else {
-    spectrum = new Array(bands).fill(0);
+  // LOADING SCREEN
+  if (loading) {
+    background(15);
+    fill(255);
+
+    textSize(44);
+    text("CHUD DETECTOR", VW / 2, 250);
+
+    textSize(24);
+    let dots = "";
+    const count = floor(millis() / 500) % 4;
+    for (let i = 0; i < count; i++) dots += ".";
+    text("Loading" + dots, VW / 2, 330);
+
+    if (millis() - loadingStart > 2000) loading = false;
+    return;
   }
 
-  // Spectrum bars
-  for (let i = 0; i < bands; i++) {
-    const v = (spectrum[i] || 0) / 255;
-    const barH = min(v * v * 300, 260);
-    fill(80, 255, 210, 45);
-    rect(i * (W / bands), H - 65 - barH, W / bands - 2, barH);
-  }
+  background(20);
 
-  // Buildings
-  for (let i = 0; i < 9; i++) {
-    fill(24, 29, 46);
-    rect(i * 88, 105 + (i % 3) * 32, 78, 350);
-    fill(255, 215, 110, 28);
-    for (let wy = 135; wy < 430; wy += 28) {
-      if ((i + wy) % 3 !== 0) rect(i * 88 + 16, wy, 12, 16);
-      if ((i + wy) % 2 === 0) rect(i * 88 + 48, wy, 12, 16);
-    }
-  }
-
-  // Ground
-  fill(10, 12, 20);
-  rect(0, 455, W, 65);
-
-  const speaking = vol > 0.08;
-
-  if (speaking) {
-    suppression = constrain(suppression - vol * 6.5, 0, 100);
-    px = lerp(px, 380 + sin(frameCount * 0.12) * 180, 0.05);
-    py = lerp(py, 360 - vol * 240, 0.1);
-  } else {
-    suppression = constrain(suppression + 0.35, 0, 100);
-    px = lerp(px, 380, 0.03);
-    py = lerp(py, 415, 0.03);
-  }
-
-  // Shockwave ring
-  if (vol > 0.12) {
-    noFill();
-    stroke(80, 255, 210, 180);
-    strokeWeight(4);
-    const ring = map(vol, 0.12, 0.5, 40, 520);
-    rect(px - ring / 2, py - ring / 2, ring, ring);
+  // PHOTO MODE AFTER RESULT
+  if (finished && capturedPhoto) {
+    fill(250);
+    stroke(220);
+    strokeWeight(2);
+    rect(50, 30, 540, 520, 12);
     noStroke();
+
+    drawCover(capturedPhoto, 80, 60, 480, 360);
+
+    fill(80);
+    textSize(24);
+    if (finalPercent >= 50) {
+      text("CHUD DETECTED", VW / 2, 470);
+    } else {
+      text("NOT A CHUD", VW / 2, 470);
+    }
+  } else {
+    if (camReady()) {
+      drawCover(cam, 20, 60, 600, 450);
+    } else {
+      fill(40);
+      rect(20, 60, 600, 450, 20);
+      fill(180);
+      textSize(20);
+      text(camError ? "Camera unavailable" : "Waiting for camera...\n(allow camera access)", VW / 2, 285);
+    }
+    drawCameraFrame();
   }
 
-  // NPCs
-  for (let i = 0; i < numNpcs; i++) {
-    npcX[i] += npcDir[i];
-    if (npcX[i] < -20) npcX[i] = W + 20;
-    if (npcX[i] > W + 20) npcX[i] = -20;
-
-    if (speaking && dist(npcX[i], 440, px, py) < vol * 900) {
-      npcAwake[i] = 180;
-    }
-    if (npcAwake[i] > 0) npcAwake[i]--;
-
-    const nx = int(npcX[i] / 4) * 4;
-    fill(npcAwake[i] > 0 ? color(255, 215, 70) : color(90, 100, 120));
-    rect(nx - 4, 434, 8, 8);
-    rect(nx - 6, 442, 12, 10);
-    rect(nx - 4, 452, 4, 6);
-    rect(nx + 2, 452, 4, 6);
-    if (npcAwake[i] > 0) {
-      rect(nx + 6, 426, 2, 16);
-      fill(255, 75, 95);
-      rect(nx + 2, 418, 12, 8);
-    }
-  }
-
-  // Cameras
-  for (let i = 0; i < numCams; i++) {
-    const d = dist(px, py, cx[i], cy[i]);
-    if (vol > 0.14 && d < vol * 1100) {
-      overload[i] = 120;
-    }
-    if (overload[i] > 0) overload[i]--;
-
-    const ang = atan2(py - cy[i], px - cx[i]);
-    if (overload[i] === 0) {
-      fill(255, 50, 75, 38);
-      beginShape();
-      vertex(cx[i], cy[i]);
-      vertex(cx[i] + cos(ang - 0.16) * 340, cy[i] + sin(ang - 0.16) * 340);
-      vertex(cx[i] + cos(ang + 0.16) * 340, cy[i] + sin(ang + 0.16) * 340);
-      endShape(CLOSE);
-    }
-
-    push();
-    translate(cx[i], cy[i]);
-    rotate(overload[i] > 0 ? random(-PI, PI) : ang);
-    fill(overload[i] > 0 ? 70 : 210);
-    rect(-10, -6, 22, 12);
-    fill(overload[i] > 0 ? 40 : 255, 40, 60);
-    rect(10, -4, 4, 8);
-    pop();
-  }
-
-  // Player
-  const ix = int(px / 4) * 4;
-  const iy = int(py / 4) * 4;
-  fill(80, 255, 210);
-  rect(ix - 6, iy - 12, 12, 12);
-  rect(ix - 8, iy, 16, 14);
-  rect(ix - 6, iy + 14, 4, 8);
-  rect(ix + 2, iy + 14, 4, 8);
-
-  // HUD
-  fill(10, 12, 20, 235);
-  rect(0, 0, W, 54);
-  fill(190, 200, 220);
-  textAlign(LEFT, BASELINE);
-  text("silence doesn't save you", 16, 38);
-
-  fill(40);
-  rect(575, 10, 165, 12);
-  fill(suppression > 70 ? color(255, 45, 65) : color(80, 255, 210));
-  rect(575, 10, map(suppression, 0, 100, 0, 165), 12);
+  noStroke();
   fill(255);
-  text("control " + int(suppression) + "%", 575, 38);
+  textSize(32);
+  text("Chud Detector", VW / 2, 25);
 
-  // Mic prompt
-  if (!micStarted) {
-    fill(10, 12, 20, 200);
-    rect(0, 54, W, H - 54);
-    fill(80, 255, 210);
-    textAlign(CENTER, CENTER);
-    textSize(16);
-    text(micError ? "microphone blocked - allow access and reload"
-                  : "click or tap to enable microphone", W / 2, H / 2);
-    textSize(12);
-    textAlign(LEFT, BASELINE);
+  if (scanning) {
+    percent = floor(random(102));
+
+    if (millis() - startTime > duration) {
+      scanning = false;
+      finished = true;
+      finalPercent = floor(random(102));
+      percent = finalPercent;
+    }
   }
+
+  fill(255);
+  textSize(50);
+  text(percent + "%", VW / 2, 580);
+
+  if (finished) {
+    textSize(28);
+    if (finalPercent >= 50) {
+      fill(255, 0, 0);
+      text("Chud Detected!", VW / 2, 620);
+    } else {
+      fill(0, 255, 0);
+      text("Not a Chud", VW / 2, 620);
+    }
+  }
+
+  drawButton();
+}
+
+function drawCameraFrame() {
+  stroke(255);
+  strokeWeight(5);
+  noFill();
+  rect(20, 60, 600, 450, 20);
+
+  strokeWeight(10);
+
+  // Top Left
+  line(20, 60, 80, 60);
+  line(20, 60, 20, 120);
+
+  // Top Right
+  line(620, 60, 560, 60);
+  line(620, 60, 620, 120);
+
+  // Bottom Left
+  line(20, 510, 80, 510);
+  line(20, 510, 20, 450);
+
+  // Bottom Right
+  line(620, 510, 560, 510);
+  line(620, 510, 620, 450);
+
+  noStroke();
+}
+
+function drawButton() {
+  rectMode(CENTER);
+  fill(220, 30, 80);
+  noStroke();
+  rect(VW / 2, 665, 250, 50, 12);
+  rectMode(CORNER);
+
+  fill(255);
+  textSize(20);
+  text(scanning ? "Scanning..." : "Detect for Chud", VW / 2, 665);
+}
+
+// ---------- INPUT (mouse + touch) ----------
+
+function handlePress(px, py) {
+  if (loading || scanning) return;
+
+  // Convert screen coords to virtual coords
+  const x = (px - ox) / sc;
+  const y = (py - oy) / sc;
+
+  if (x > VW / 2 - 125 && x < VW / 2 + 125 && y > 640 && y < 690) {
+    if (camReady()) capturedPhoto = cam.get();
+    else capturedPhoto = null;
+
+    finished = false;
+    scanning = true;
+    startTime = millis();
+  }
+}
+
+function touchStarted() {
+  lastTouchTime = millis();
+  if (touches.length > 0) {
+    handlePress(touches[0].x, touches[0].y);
+  } else {
+    handlePress(mouseX, mouseY);
+  }
+  return false; // prevent scrolling / duplicate mouse event
+}
+
+function mousePressed() {
+  // Ignore the emulated mouse event that follows a touch
+  if (millis() - lastTouchTime < 500) return;
+  handlePress(mouseX, mouseY);
 }
