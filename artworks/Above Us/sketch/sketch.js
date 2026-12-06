@@ -92,22 +92,39 @@ function formatDistance(km) {
 }
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  const cnv = createCanvas(windowWidth, windowHeight);
+  const el = cnv.elt;
   document.body.style.margin = '0';
   document.body.style.overflow = 'hidden';
   document.body.style.touchAction = 'none';
-  const c = document.querySelector('canvas');
-  if (c) {
-    c.style.display = 'block';
-    c.style.touchAction = 'none';
-    c.setAttribute('tabindex', '0');
-    c.focus();
-  }
+  el.style.display = 'block';
+  el.style.touchAction = 'none';
+  el.style.outline = 'none';
+  el.setAttribute('tabindex', '0');
+  el.focus();
 
-  // Prevent arrow keys and spacebar from scrolling the webpage
+  const steerFrom = (e) => {
+    const r = el.getBoundingClientRect();
+    steerX = (e.clientX - r.left - ox) / sc;
+  };
+
+  // Mouse, touch and pen all arrive here
+  el.addEventListener('pointermove', steerFrom);
+  el.addEventListener('pointerdown', (e) => {
+    window.focus();      // makes the keys work after the first click
+    el.focus();
+    steerFrom(e);
+    triggerJumpWithBlock();
+    e.preventDefault();
+  });
+
+  // Keyboard: block page scrolling and jump
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
       e.preventDefault();
+    }
+    if (!e.repeat && (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ')) {
+      triggerJumpWithBlock();
     }
   }, { passive: false });
 
@@ -495,51 +512,6 @@ function drawHUD() {
   textSize(12);
   text("Click / Tap / UP: Jump + Block", GW - 18, 18);
   text("Mouse / Drag / \u2190 \u2192 : Steer", GW - 18, 35);
-}
-
-// ==========================================
-// INPUT CONTROLS (mouse, touch and keyboard)
-// ==========================================
-function mouseMoved() {
-  if (millis() - lastTouchMs < 800) return;
-  steerX = (mouseX - ox) / sc;
-}
-
-function mouseDragged() {
-  if (millis() - lastTouchMs < 800) return;
-  steerX = (mouseX - ox) / sc;
-}
-
-function mousePressed() {
-  if (millis() - lastTouchMs < 800) return false;    // ignore emulated mouse events after a touch
-  steerX = (mouseX - ox) / sc;
-  triggerJumpWithBlock();
-  return false;
-}
-
-function touchStarted() {
-  lastTouchMs = millis();
-  if (touches.length > 0) steerX = (touches[0].x - ox) / sc;
-  triggerJumpWithBlock();                             // every tap jumps
-  return false;
-}
-
-function touchMoved() {
-  lastTouchMs = millis();
-  if (touches.length > 0) steerX = (touches[0].x - ox) / sc;   // drag to steer
-  return false;
-}
-
-function touchEnded() {
-  lastTouchMs = millis();
-  return false;
-}
-
-function keyPressed() {
-  if (keyCode === UP_ARROW || keyCode === 87 || key === ' ') {
-    triggerJumpWithBlock();
-    return false;
-  }
 }
 
 // ==========================================

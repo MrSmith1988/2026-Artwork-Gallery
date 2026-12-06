@@ -3,7 +3,7 @@
 // Mouse, stylus and touch input are supported.
 
 let symmetry = 12;
-let angle = TWO_PI / symmetry;
+let angle = 0;
 let hueValue = 180, satValue = 80, briValue = 100;
 let rotationOffset = 0;
 let autoSpin = true;
@@ -33,6 +33,7 @@ function setup() {
   colorMode(HSB, 360, 100, 100, 100);
   strokeCap(ROUND);
   textFont("Arial");
+  angle = TWO_PI / symmetry;
   calculateLayout();
   background(230, 45, 9);
 }
