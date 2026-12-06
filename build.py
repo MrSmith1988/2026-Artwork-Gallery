@@ -321,11 +321,11 @@ index = f"""<!DOCTYPE html>
   <h1>{esc(SITE_TITLE)}</h1>
   <p class="tagline">{esc(TAGLINE)}</p>
   <p class="secondline">{esc(SECONDLINE)}</p>
+  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "e8d4f5b9521847fea87f64c199f8fdfd"}'></script><!-- End Cloudflare Web Analytics -->
 </header>
 <main>
   <div class="grid">{grid}</div>
 </main>
-<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "e8d4f5b9521847fea87f64c199f8fdfd"}'></script><!-- End Cloudflare Web Analytics -->
 <footer>{esc(SITE_TITLE)}</footer>
 </body></html>"""
 (OUT / "index.html").write_text(index, encoding="utf-8")
